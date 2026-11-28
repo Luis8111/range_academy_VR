@@ -103,8 +103,38 @@ namespace VRRangeAcademy.Player
             Cursor.visible = !locked;
         }
 
+        public static bool IsVRPresent()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return true;
+#endif
+            if (UnityEngine.XR.Management.XRGeneralSettings.Instance != null &&
+                UnityEngine.XR.Management.XRGeneralSettings.Instance.Manager != null &&
+                UnityEngine.XR.Management.XRGeneralSettings.Instance.Manager.activeLoader != null)
+            {
+                return true;
+            }
+
+            var displays = new List<XRDisplaySubsystem>();
+            SubsystemManager.GetSubsystems(displays);
+            for (int i = 0; i < displays.Count; i++)
+            {
+                if (displays[i].running) return true;
+            }
+
+            return false;
+        }
+
         private void HandleLookAndTurn()
         {
+            // En VR (Meta Quest 3 APK o visor conectado), la orientación de la cabeza la maneja 100% el HMD.
+            // NUNCA aplicar deltas de ratón/pantalla táctil a la cámara para evitar inversión de ejes.
+            if (IsVRPresent())
+            {
+                HandleVRSnapTurn();
+                return;
+            }
+
             // 1. Ratón en PC (cuando el cursor está bloqueado o manteniendo botón derecho)
             if (isCursorLocked || IsRightMouseButtonHeld())
             {
@@ -114,33 +144,42 @@ namespace VRRangeAcademy.Player
                 rotationX = Mathf.Clamp(rotationX, -pitchClamp, pitchClamp);
             }
 
-            // 2. Giro por pasos (Snap Turn) con Thumbstick Derecho en Meta Quest 3
-            var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            if (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 rStick))
-            {
-                if (snapTurnCooldown > 0f)
-                {
-                    snapTurnCooldown -= Time.deltaTime;
-                }
-
-                if (Mathf.Abs(rStick.x) > 0.60f && snapTurnCooldown <= 0f)
-                {
-                    float angle = Mathf.Sign(rStick.x) * snapTurnAngle;
-                    rotationY += angle;
-                    snapTurnCooldown = 0.28f; // Intervalo para evitar mareo en VR
-                }
-                else if (Mathf.Abs(rStick.x) < 0.2f)
-                {
-                    snapTurnCooldown = 0f;
-                }
-            }
-
             transform.rotation = Quaternion.Euler(0f, rotationY, 0f);
 
-            // En PC aplicamos pitch a la cámara. En VR, OpenXR aplica el tracking del HMD automáticamente.
-            if (playerCamera != null && !XRSettings.isDeviceActive)
+            if (playerCamera != null)
             {
                 playerCamera.transform.localRotation = Quaternion.Euler(rotationX, 0f, 0f);
+            }
+        }
+
+        private void HandleVRSnapTurn()
+        {
+            Vector2 rStick = Vector2.zero;
+            var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            if (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 axis))
+            {
+                rStick = axis;
+            }
+#if ENABLE_INPUT_SYSTEM
+            else if (UnityEngine.InputSystem.XR.XRController.rightHand != null)
+            {
+                var thumb = UnityEngine.InputSystem.XR.XRController.rightHand.GetChildControl<UnityEngine.InputSystem.Controls.Vector2Control>("thumbstick");
+                if (thumb != null) rStick = thumb.ReadValue();
+            }
+#endif
+
+            if (snapTurnCooldown > 0f) snapTurnCooldown -= Time.deltaTime;
+
+            if (Mathf.Abs(rStick.x) > 0.55f && snapTurnCooldown <= 0f)
+            {
+                float angle = Mathf.Sign(rStick.x) * snapTurnAngle;
+                rotationY += angle;
+                snapTurnCooldown = 0.28f;
+                transform.rotation = Quaternion.Euler(0f, rotationY, 0f);
+            }
+            else if (Mathf.Abs(rStick.x) < 0.2f)
+            {
+                snapTurnCooldown = 0f;
             }
         }
 
@@ -154,7 +193,7 @@ namespace VRRangeAcademy.Player
             float speed = moveSpeed * (isSprinting ? sprintMultiplier : 1.0f);
 
             // Si hay visor VR activo, orientar movimiento según la dirección hacia donde mira la cámara
-            Transform orienter = (XRSettings.isDeviceActive && playerCamera != null) ? playerCamera.transform : transform;
+            Transform orienter = (IsVRPresent() && playerCamera != null) ? playerCamera.transform : transform;
             Vector3 forward = Vector3.ProjectOnPlane(orienter.forward, Vector3.up).normalized;
             Vector3 right = Vector3.ProjectOnPlane(orienter.right, Vector3.up).normalized;
 

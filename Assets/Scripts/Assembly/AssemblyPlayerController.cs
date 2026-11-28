@@ -108,8 +108,16 @@ namespace VRRangeAcademy.Assembly
             }
             yaw = transform.eulerAngles.y;
 
-            // Iniciar bloqueado en PC para jugar directamente
-            SetCursorLock(true);
+            // En Quest 3 APK nunca bloquear el cursor para evitar interferencias de eventos táctiles en Android
+            if (IsVRPresent())
+            {
+                SetCursorLock(false);
+            }
+            else
+            {
+                // Iniciar bloqueado en PC para jugar directamente
+                SetCursorLock(true);
+            }
         }
 
         private void Update()
@@ -201,6 +209,28 @@ namespace VRRangeAcademy.Assembly
             }
         }
 
+        public static bool IsVRPresent()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return true;
+#endif
+            if (UnityEngine.XR.Management.XRGeneralSettings.Instance != null &&
+                UnityEngine.XR.Management.XRGeneralSettings.Instance.Manager != null &&
+                UnityEngine.XR.Management.XRGeneralSettings.Instance.Manager.activeLoader != null)
+            {
+                return true;
+            }
+
+            var displays = new List<XRDisplaySubsystem>();
+            SubsystemManager.GetSubsystems(displays);
+            for (int i = 0; i < displays.Count; i++)
+            {
+                if (displays[i].running) return true;
+            }
+
+            return false;
+        }
+
         public void TeleportTo(Vector3 targetPosition, float targetYaw = 0f, float targetPitch = 0f)
         {
             if (characterController != null) characterController.enabled = false;
@@ -210,7 +240,7 @@ namespace VRRangeAcademy.Assembly
             pitch = targetPitch;
             transform.rotation = Quaternion.Euler(0f, targetYaw, 0f);
 
-            if (playerCamera != null && !XRSettings.isDeviceActive)
+            if (playerCamera != null && !IsVRPresent())
             {
                 playerCamera.transform.localRotation = Quaternion.Euler(targetPitch, 0f, 0f);
             }
@@ -258,6 +288,14 @@ namespace VRRangeAcademy.Assembly
 
         private void HandleLook()
         {
+            // En VR (Meta Quest 3 APK o con visor activo), la cabeza se orienta 100% de forma nativa con el HMD / TrackedPoseDriver.
+            // NUNCA aplicar deltas de ratón/táctil a la cámara para evitar inversión de ejes.
+            if (IsVRPresent())
+            {
+                HandleVRSnapTurn();
+                return;
+            }
+
             // 1. Control con ratón en PC
 #if ENABLE_INPUT_SYSTEM
             bool shouldLook = isCursorLocked || (Mouse.current != null && Mouse.current.rightButton.isPressed);
@@ -277,33 +315,42 @@ namespace VRRangeAcademy.Assembly
             }
 #endif
 
-            // 2. Giro por pasos (Snap Turn) con Thumbstick Derecho en Meta Quest 3
-            var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            if (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 rStick))
-            {
-                if (snapTurnCooldown > 0f)
-                {
-                    snapTurnCooldown -= Time.deltaTime;
-                }
-
-                if (Mathf.Abs(rStick.x) > 0.60f && snapTurnCooldown <= 0f)
-                {
-                    float angle = Mathf.Sign(rStick.x) * snapTurnAngle;
-                    yaw += angle;
-                    snapTurnCooldown = 0.28f;
-                }
-                else if (Mathf.Abs(rStick.x) < 0.2f)
-                {
-                    snapTurnCooldown = 0f;
-                }
-            }
-
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
 
-            // En PC se rota la cámara en pitch. En VR, OpenXR aplica el seguimiento de la cabeza automáticamente.
-            if (playerCamera != null && !XRSettings.isDeviceActive)
+            if (playerCamera != null)
             {
                 playerCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+        }
+
+        private void HandleVRSnapTurn()
+        {
+            Vector2 rStick = Vector2.zero;
+            var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            if (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 axis))
+            {
+                rStick = axis;
+            }
+#if ENABLE_INPUT_SYSTEM
+            else if (UnityEngine.InputSystem.XR.XRController.rightHand != null)
+            {
+                var thumb = UnityEngine.InputSystem.XR.XRController.rightHand.GetChildControl<UnityEngine.InputSystem.Controls.Vector2Control>("thumbstick");
+                if (thumb != null) rStick = thumb.ReadValue();
+            }
+#endif
+
+            if (snapTurnCooldown > 0f) snapTurnCooldown -= Time.deltaTime;
+
+            if (Mathf.Abs(rStick.x) > 0.55f && snapTurnCooldown <= 0f)
+            {
+                float angle = Mathf.Sign(rStick.x) * snapTurnAngle;
+                yaw += angle;
+                snapTurnCooldown = 0.28f;
+                transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            }
+            else if (Mathf.Abs(rStick.x) < 0.2f)
+            {
+                snapTurnCooldown = 0f;
             }
         }
 
@@ -344,11 +391,26 @@ namespace VRRangeAcademy.Assembly
                     isSprinting = true;
                 }
             }
+#if ENABLE_INPUT_SYSTEM
+            else if (UnityEngine.InputSystem.XR.XRController.leftHand != null)
+            {
+                var thumb = UnityEngine.InputSystem.XR.XRController.leftHand.GetChildControl<UnityEngine.InputSystem.Controls.Vector2Control>("thumbstick");
+                if (thumb != null)
+                {
+                    Vector2 lStick = thumb.ReadValue();
+                    if (lStick.sqrMagnitude > 0.04f)
+                    {
+                        inputDir.x += lStick.x;
+                        inputDir.y += lStick.y;
+                    }
+                }
+            }
+#endif
 
             if (inputDir.sqrMagnitude > 1f) inputDir.Normalize();
 
             // Orientar movimiento según la dirección de mirada
-            Transform orienter = (XRSettings.isDeviceActive && playerCamera != null) ? playerCamera.transform : transform;
+            Transform orienter = (IsVRPresent() && playerCamera != null) ? playerCamera.transform : transform;
             Vector3 forward = Vector3.ProjectOnPlane(orienter.forward, Vector3.up).normalized;
             Vector3 right = Vector3.ProjectOnPlane(orienter.right, Vector3.up).normalized;
             Vector3 move = forward * inputDir.y + right * inputDir.x;
@@ -440,14 +502,22 @@ namespace VRRangeAcademy.Assembly
 
             // 2. Detección de Agarre con Mandos Quest 3 (Grip lateral o Gatillo frontal)
             bool rightGrip = false;
-            if (rightDevice.isValid)
+            if (rightTracker != null)
+            {
+                rightGrip = rightTracker.IsGripPressed(0.45f) || rightTracker.IsTriggerPressed(0.45f);
+            }
+            else if (rightDevice.isValid)
             {
                 if (rightDevice.TryGetFeatureValue(CommonUsages.grip, out float rG)) rightGrip = rG > 0.45f;
                 if (!rightGrip && rightDevice.TryGetFeatureValue(CommonUsages.trigger, out float rT)) rightGrip = rT > 0.45f;
             }
 
             bool leftGrip = false;
-            if (leftDevice.isValid)
+            if (leftTracker != null)
+            {
+                leftGrip = leftTracker.IsGripPressed(0.45f) || leftTracker.IsTriggerPressed(0.45f);
+            }
+            else if (leftDevice.isValid)
             {
                 if (leftDevice.TryGetFeatureValue(CommonUsages.grip, out float lG)) leftGrip = lG > 0.45f;
                 if (!leftGrip && leftDevice.TryGetFeatureValue(CommonUsages.trigger, out float lT)) leftGrip = lT > 0.45f;

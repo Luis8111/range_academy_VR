@@ -640,6 +640,11 @@ namespace VRRangeAcademy.Editor
                 camObj.AddComponent<AudioListener>();
             }
 
+            // TrackedPoseDriver en la cámara para seguimiento 6DoF nativo del HMD Meta Quest 3
+            var camTpd = camObj.GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>() ?? camObj.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+            camTpd.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRDevice, UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.Center);
+            camTpd.trackingType = UnityEngine.SpatialTracking.TrackedPoseDriver.TrackingType.RotationAndPosition;
+
             Shader ctrlShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
             Material matCtrl = new Material(ctrlShader);
             matCtrl.color = new Color(0.88f, 0.90f, 0.94f);
@@ -649,6 +654,11 @@ namespace VRRangeAcademy.Editor
             GameObject leftHand = new GameObject("LeftHand_Controller");
             leftHand.transform.parent = rig.transform;
             leftHand.transform.localPosition = new Vector3(-0.25f, 1.25f, 0.45f);
+
+            var leftTpd = leftHand.GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>() ?? leftHand.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+            leftTpd.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRController, UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.LeftPose);
+            leftTpd.trackingType = UnityEngine.SpatialTracking.TrackedPoseDriver.TrackingType.RotationAndPosition;
+
             var leftTracker = leftHand.AddComponent<VRRangeAcademy.Player.VRControllerTracker>();
             leftTracker.SetNode(UnityEngine.XR.XRNode.LeftHand, new Vector3(-0.25f, 1.25f, 0.45f), Vector3.zero);
             CreateControllerVisualGeometry(leftHand.transform, "LeftHand_Visual", matCtrl, true);
@@ -657,6 +667,11 @@ namespace VRRangeAcademy.Editor
             GameObject rightHand = new GameObject("RightHand_Controller");
             rightHand.transform.parent = rig.transform;
             rightHand.transform.localPosition = new Vector3(0.25f, 1.25f, 0.45f);
+
+            var rightTpd = rightHand.GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>() ?? rightHand.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+            rightTpd.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRController, UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.RightPose);
+            rightTpd.trackingType = UnityEngine.SpatialTracking.TrackedPoseDriver.TrackingType.RotationAndPosition;
+
             var rightTracker = rightHand.AddComponent<VRRangeAcademy.Player.VRControllerTracker>();
             rightTracker.SetNode(UnityEngine.XR.XRNode.RightHand, new Vector3(0.25f, 1.25f, 0.45f), Vector3.zero);
             CreateControllerVisualGeometry(rightHand.transform, "RightHand_Visual", matCtrl, false);

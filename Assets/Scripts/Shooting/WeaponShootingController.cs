@@ -369,6 +369,15 @@ namespace VRRangeAcademy.Shooting
         #region VR Input Helpers (Meta Quest 3)
         private bool IsVrTriggerHeld()
         {
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = UnityEngine.InputSystem.XR.XRController.rightHand;
+            if (ctrl != null)
+            {
+                var triggerControl = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
+                if (triggerControl != null && triggerControl.ReadValue() > 0.45f)
+                    return true;
+            }
+#endif
             var rightDevices = new List<UnityEngine.XR.InputDevice>();
             UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(
                 UnityEngine.XR.InputDeviceCharacteristics.Right | UnityEngine.XR.InputDeviceCharacteristics.Controller,
@@ -392,18 +401,30 @@ namespace VRRangeAcademy.Shooting
 
         private bool IsVrSecondaryButtonPressed()
         {
-            var rightDevices = new List<UnityEngine.XR.InputDevice>();
-            UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(
-                UnityEngine.XR.InputDeviceCharacteristics.Right | UnityEngine.XR.InputDeviceCharacteristics.Controller,
-                rightDevices
-            );
             bool held = false;
-            for (int i = 0; i < rightDevices.Count; i++)
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = UnityEngine.InputSystem.XR.XRController.rightHand;
+            if (ctrl != null)
             {
-                if (rightDevices[i].TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool bVal) && bVal)
-                {
+                var btn = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("secondaryButton");
+                if (btn != null && btn.isPressed)
                     held = true;
-                    break;
+            }
+#endif
+            if (!held)
+            {
+                var rightDevices = new List<UnityEngine.XR.InputDevice>();
+                UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(
+                    UnityEngine.XR.InputDeviceCharacteristics.Right | UnityEngine.XR.InputDeviceCharacteristics.Controller,
+                    rightDevices
+                );
+                for (int i = 0; i < rightDevices.Count; i++)
+                {
+                    if (rightDevices[i].TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool bVal) && bVal)
+                    {
+                        held = true;
+                        break;
+                    }
                 }
             }
             bool pressed = held && !wasVrSecondaryHeld;
@@ -413,18 +434,30 @@ namespace VRRangeAcademy.Shooting
 
         private bool IsVrPrimaryButtonPressed()
         {
-            var rightDevices = new List<UnityEngine.XR.InputDevice>();
-            UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(
-                UnityEngine.XR.InputDeviceCharacteristics.Right | UnityEngine.XR.InputDeviceCharacteristics.Controller,
-                rightDevices
-            );
             bool held = false;
-            for (int i = 0; i < rightDevices.Count; i++)
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = UnityEngine.InputSystem.XR.XRController.rightHand;
+            if (ctrl != null)
             {
-                if (rightDevices[i].TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool aVal) && aVal)
-                {
+                var btn = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
+                if (btn != null && btn.isPressed)
                     held = true;
-                    break;
+            }
+#endif
+            if (!held)
+            {
+                var rightDevices = new List<UnityEngine.XR.InputDevice>();
+                UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(
+                    UnityEngine.XR.InputDeviceCharacteristics.Right | UnityEngine.XR.InputDeviceCharacteristics.Controller,
+                    rightDevices
+                );
+                for (int i = 0; i < rightDevices.Count; i++)
+                {
+                    if (rightDevices[i].TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool aVal) && aVal)
+                    {
+                        held = true;
+                        break;
+                    }
                 }
             }
             bool pressed = held && !wasVrPrimaryHeld;
@@ -434,6 +467,15 @@ namespace VRRangeAcademy.Shooting
 
         private bool IsVrGripHeld()
         {
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = UnityEngine.InputSystem.XR.XRController.rightHand;
+            if (ctrl != null)
+            {
+                var gripControl = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("grip");
+                if (gripControl != null && gripControl.ReadValue() > 0.45f)
+                    return true;
+            }
+#endif
             var rightDevices = new List<UnityEngine.XR.InputDevice>();
             UnityEngine.XR.InputDevices.GetDevicesWithCharacteristics(
                 UnityEngine.XR.InputDeviceCharacteristics.Right | UnityEngine.XR.InputDeviceCharacteristics.Controller,

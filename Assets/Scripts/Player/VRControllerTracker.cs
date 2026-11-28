@@ -1,17 +1,28 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
+using CommonUsages = UnityEngine.XR.CommonUsages;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.XR;
+using UnityEngine.InputSystem.Controls;
+#endif
 
 namespace VRRangeAcademy.Player
 {
     /// <summary>
     /// Gestiona el seguimiento 6DoF y lectura de entradas para los mandos Meta Quest 3 (Touch Plus)
-    /// o cualquier controlador compatible con OpenXR.
+    /// o cualquier controlador compatible con OpenXR y New Input System.
+    /// Soporta tanto el nuevo Input System como el puente de InputDevices.
     /// </summary>
     public class VRControllerTracker : MonoBehaviour
     {
         [Header("Configuración del Nodo XR")]
         [SerializeField] private XRNode xrNode = XRNode.RightHand;
+
+        [Header("Calibración y Desplazamiento")]
+        [SerializeField] private Vector3 trackingPositionOffset = Vector3.zero;
+        [SerializeField] private Vector3 trackingEulerOffset = Vector3.zero;
 
         [Header("Visuales y Fallback")]
         [SerializeField] private GameObject visualModel;
@@ -21,10 +32,12 @@ namespace VRRangeAcademy.Player
         [Header("Estado")]
         [SerializeField] private bool isTracked = false;
 
-        private InputDevice targetDevice;
+        private UnityEngine.XR.InputDevice targetDevice; // explicit namespace to avoid ambiguity with UnityEngine.InputSystem.InputDevice
         private bool wasTriggerPressed = false;
         private bool wasPrimaryPressed = false;
         private bool wasSecondaryPressed = false;
+
+        private UnityEngine.SpatialTracking.TrackedPoseDriver trackedPoseDriver;
 
         public XRNode HandNode => xrNode;
         public bool IsTracked => isTracked;
@@ -38,6 +51,17 @@ namespace VRRangeAcademy.Player
 
         private void Awake()
         {
+            trackedPoseDriver = GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+            if (trackedPoseDriver == null)
+            {
+                trackedPoseDriver = gameObject.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+                var pose = (xrNode == XRNode.LeftHand)
+                    ? UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.LeftPose
+                    : UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.RightPose;
+                trackedPoseDriver.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRController, pose);
+                trackedPoseDriver.trackingType = UnityEngine.SpatialTracking.TrackedPoseDriver.TrackingType.RotationAndPosition;
+            }
+
             if (visualModel == null && transform.childCount > 0)
             {
                 visualModel = transform.GetChild(0).gameObject;
@@ -51,30 +75,85 @@ namespace VRRangeAcademy.Player
 
         private void UpdateDeviceTracking()
         {
-            targetDevice = InputDevices.GetDeviceAtXRNode(xrNode);
+            bool gotTracking = false;
+            Vector3 pos = Vector3.zero;
+            Quaternion rot = Quaternion.identity;
 
-            if (targetDevice.isValid)
+            // 1. Si TrackedPoseDriver está presente y habilitado, dejamos que maneje la pose directamente
+            if (trackedPoseDriver != null && trackedPoseDriver.enabled)
             {
-                bool gotPos = targetDevice.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 pos);
-                bool gotRot = targetDevice.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion rot);
-
-                if (gotPos && gotRot)
+                // Comprobamos si el transform se está actualizando
+                if (transform.localPosition != Vector3.zero && transform.localPosition != fallbackLocalPosition)
                 {
-                    transform.localPosition = pos;
-                    transform.localRotation = rot;
-                    isTracked = true;
-
-                    if (visualModel != null && !visualModel.activeSelf)
-                    {
-                        visualModel.SetActive(true);
-                    }
-                    return;
+                    gotTracking = true;
                 }
             }
 
-            // Modo Fallback (Editor o sin visor conectado)
+            // 2. Consulta mediante UnityEngine.XR.InputDevices (OpenXR bridge)
+            targetDevice = InputDevices.GetDeviceAtXRNode(xrNode);
+            if (targetDevice.isValid)
+            {
+                bool gotPos = targetDevice.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 devicePos);
+                bool gotRot = targetDevice.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion deviceRot);
+
+                if (gotPos && gotRot)
+                {
+                    pos = devicePos;
+                    rot = deviceRot;
+                    gotTracking = true;
+                }
+            }
+
+#if ENABLE_INPUT_SYSTEM
+            // 3. Consulta mediante New Input System XRController (Meta Quest 3 Touch Plus nativo)
+            if (!gotTracking)
+            {
+                var inputController = (xrNode == XRNode.LeftHand) ? XRController.leftHand : XRController.rightHand;
+                if (inputController != null && inputController.added)
+                {
+                    if (inputController.devicePosition != null && inputController.deviceRotation != null)
+                    {
+                        Vector3 isPos = inputController.devicePosition.ReadValue();
+                        Quaternion isRot = inputController.deviceRotation.ReadValue();
+
+                        if (isPos.sqrMagnitude > 0.0001f || Quaternion.Angle(isRot, Quaternion.identity) > 0.01f)
+                        {
+                            pos = isPos;
+                            rot = isRot;
+                            gotTracking = true;
+                        }
+                    }
+                }
+            }
+#endif
+
+            if (gotTracking)
+            {
+                isTracked = true;
+
+                // Solo aplicamos la pose si no hay TrackedPoseDriver aplicándola automáticamente
+                if (trackedPoseDriver == null || !trackedPoseDriver.enabled)
+                {
+                    transform.localPosition = pos + trackingPositionOffset;
+                    if (trackingEulerOffset != Vector3.zero)
+                    {
+                        transform.localRotation = rot * Quaternion.Euler(trackingEulerOffset);
+                    }
+                    else
+                    {
+                        transform.localRotation = rot;
+                    }
+                }
+
+                if (visualModel != null && !visualModel.activeSelf)
+                {
+                    visualModel.SetActive(true);
+                }
+                return;
+            }
+
+            // Modo Fallback (Editor sin visor o mando apagado)
             isTracked = false;
-            // Solo posicionar en fallback si no ha sido modificado manualmente por el rig
             if (transform.localPosition == Vector3.zero)
             {
                 transform.localPosition = fallbackLocalPosition;
@@ -89,6 +168,15 @@ namespace VRRangeAcademy.Player
             {
                 return val;
             }
+
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = (xrNode == XRNode.LeftHand) ? XRController.leftHand : XRController.rightHand;
+            if (ctrl != null)
+            {
+                var triggerControl = ctrl.GetChildControl<AxisControl>("trigger");
+                if (triggerControl != null) return triggerControl.ReadValue();
+            }
+#endif
             return 0f;
         }
 
@@ -111,6 +199,15 @@ namespace VRRangeAcademy.Player
             {
                 return val;
             }
+
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = (xrNode == XRNode.LeftHand) ? XRController.leftHand : XRController.rightHand;
+            if (ctrl != null)
+            {
+                var gripControl = ctrl.GetChildControl<AxisControl>("grip");
+                if (gripControl != null) return gripControl.ReadValue();
+            }
+#endif
             return 0f;
         }
 
@@ -121,10 +218,20 @@ namespace VRRangeAcademy.Player
 
         public bool IsPrimaryButtonPressed()
         {
+            // Botón 'A' en mano derecha o 'X' en mano izquierda
             if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool pressed))
             {
                 return pressed;
             }
+
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = (xrNode == XRNode.LeftHand) ? XRController.leftHand : XRController.rightHand;
+            if (ctrl != null)
+            {
+                var btn = ctrl.GetChildControl<ButtonControl>("primaryButton");
+                if (btn != null && btn.isPressed) return true;
+            }
+#endif
             return false;
         }
 
@@ -138,10 +245,20 @@ namespace VRRangeAcademy.Player
 
         public bool IsSecondaryButtonPressed()
         {
+            // Botón 'B' en mano derecha o 'Y' en mano izquierda
             if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool pressed))
             {
                 return pressed;
             }
+
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = (xrNode == XRNode.LeftHand) ? XRController.leftHand : XRController.rightHand;
+            if (ctrl != null)
+            {
+                var btn = ctrl.GetChildControl<ButtonControl>("secondaryButton");
+                if (btn != null && btn.isPressed) return true;
+            }
+#endif
             return false;
         }
 
@@ -159,6 +276,15 @@ namespace VRRangeAcademy.Player
             {
                 return axis;
             }
+
+#if ENABLE_INPUT_SYSTEM
+            var ctrl = (xrNode == XRNode.LeftHand) ? XRController.leftHand : XRController.rightHand;
+            if (ctrl != null)
+            {
+                var thumb = ctrl.GetChildControl<Vector2Control>("thumbstick") ?? ctrl.GetChildControl<Vector2Control>("primary2DAxis");
+                if (thumb != null) return thumb.ReadValue();
+            }
+#endif
             return Vector2.zero;
         }
 
@@ -168,6 +294,16 @@ namespace VRRangeAcademy.Player
             {
                 targetDevice.SendHapticImpulse(0, amplitude, duration);
             }
+#if ENABLE_INPUT_SYSTEM
+            else
+            {
+                var ctrl = (xrNode == XRNode.LeftHand) ? XRController.leftHand : XRController.rightHand;
+                if (ctrl is XRControllerWithRumble rumble)
+                {
+                    rumble.SendImpulse(amplitude, duration);
+                }
+            }
+#endif
         }
         #endregion
     }

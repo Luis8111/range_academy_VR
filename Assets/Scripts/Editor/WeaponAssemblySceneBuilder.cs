@@ -500,12 +500,25 @@ namespace VRRangeAcademy.Editor
             camGo.tag = "MainCamera";
             camGo.AddComponent<AudioListener>();
 
+            // TrackedPoseDriver para el HMD Meta Quest 3
+            var camTpd = camGo.GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>() ?? camGo.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+            camTpd.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRDevice, UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.Center);
+            camTpd.trackingType = UnityEngine.SpatialTracking.TrackedPoseDriver.TrackingType.RotationAndPosition;
+
             // Mandos Oculus Touch visuales 6DoF anclados al Rig (Tracking Space OpenXR)
             var leftHand = CreateControllerVisual(rigGo.transform, "LeftHand_OculusTouch", new Vector3(-0.24f, 1.20f, 0.65f), Quaternion.Euler(22f, -15f, -12f), matController);
             var rightHand = CreateControllerVisual(rigGo.transform, "RightHand_OculusTouch", new Vector3(0.24f, 1.20f, 0.65f), Quaternion.Euler(22f, 15f, 12f), matController);
 
+            var leftTpd = leftHand.GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>() ?? leftHand.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+            leftTpd.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRController, UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.LeftPose);
+            leftTpd.trackingType = UnityEngine.SpatialTracking.TrackedPoseDriver.TrackingType.RotationAndPosition;
+
             var leftTracker = leftHand.AddComponent<VRRangeAcademy.Player.VRControllerTracker>();
             leftTracker.SetNode(UnityEngine.XR.XRNode.LeftHand, new Vector3(-0.24f, 1.20f, 0.65f), new Vector3(22f, -15f, -12f));
+
+            var rightTpd = rightHand.GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>() ?? rightHand.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
+            rightTpd.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRController, UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.RightPose);
+            rightTpd.trackingType = UnityEngine.SpatialTracking.TrackedPoseDriver.TrackingType.RotationAndPosition;
 
             var rightTracker = rightHand.AddComponent<VRRangeAcademy.Player.VRControllerTracker>();
             rightTracker.SetNode(UnityEngine.XR.XRNode.RightHand, new Vector3(0.24f, 1.20f, 0.65f), new Vector3(22f, 15f, 12f));

@@ -181,7 +181,7 @@ namespace VRRangeAcademy.UI
         private bool CheckClickInput()
         {
             // 1. VR Controller Tracker
-            if (controllerTracker != null && controllerTracker.IsTracked)
+            if (controllerTracker != null)
             {
                 if (controllerTracker.IsTriggerPressed(0.45f) || controllerTracker.IsPrimaryButtonPressed())
                 {
@@ -189,7 +189,19 @@ namespace VRRangeAcademy.UI
                 }
             }
 
-            // 2. OpenXR InputDevices directo (Fallback para Mano Derecha)
+            // 2. New Input System XRController (Meta Quest 3)
+#if ENABLE_INPUT_SYSTEM
+            var rightCtrl = UnityEngine.InputSystem.XR.XRController.rightHand;
+            if (rightCtrl != null)
+            {
+                var trig = rightCtrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
+                if (trig != null && trig.ReadValue() > 0.45f) return true;
+                var prim = rightCtrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
+                if (prim != null && prim.isPressed) return true;
+            }
+#endif
+
+            // 3. OpenXR InputDevices directo (Fallback para Mano Derecha)
             var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if (rightDevice.isValid)
             {
@@ -197,7 +209,7 @@ namespace VRRangeAcademy.UI
                 if (rightDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool aBtn) && aBtn) return true;
             }
 
-            // 3. Fallback Teclado / Ratón (Desktop / Editor)
+            // 4. Fallback Teclado / Ratón (Desktop / Editor)
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.isPressed) return true;
             if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed) return true;
