@@ -273,13 +273,29 @@ namespace VRRangeAcademy.Player
 #if ENABLE_INPUT_SYSTEM
             if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) interactPressed = true;
             if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) interactPressed = true;
+            if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) interactPressed = true;
+
+            var rCtrl = UnityEngine.InputSystem.XR.XRController.rightHand;
+            if (rCtrl != null)
+            {
+                var isTrig = rCtrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
+                if (isTrig != null && isTrig.ReadValue() > 0.5f) interactPressed = true;
+                var prim = rCtrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
+                if (prim != null && prim.wasPressedThisFrame) interactPressed = true;
+            }
 #else
-            interactPressed = Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.E);
+            interactPressed = Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.Space);
 #endif
 
             // En VR, si el usuario no tiene mandos o usa mirada central
             var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            if (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.trigger, out float trig) && trig > 0.6f)
+            if (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.trigger, out float devTrig) && devTrig > 0.5f)
+            {
+                interactPressed = true;
+            }
+
+            var leftDevice = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+            if (leftDevice.isValid && leftDevice.TryGetFeatureValue(CommonUsages.trigger, out float lTrig) && lTrig > 0.5f)
             {
                 interactPressed = true;
             }

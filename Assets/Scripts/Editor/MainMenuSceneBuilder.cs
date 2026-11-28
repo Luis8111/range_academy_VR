@@ -662,6 +662,7 @@ namespace VRRangeAcademy.Editor
             var leftTracker = leftHand.AddComponent<VRRangeAcademy.Player.VRControllerTracker>();
             leftTracker.SetNode(UnityEngine.XR.XRNode.LeftHand, new Vector3(-0.25f, 1.25f, 0.45f), Vector3.zero);
             CreateControllerVisualGeometry(leftHand.transform, "LeftHand_Visual", matCtrl, true);
+            leftHand.AddComponent<VRRaycastPointer>();
 
             // Mando Derecho (Meta Quest 3 Touch Plus) con Rayo Láser Interactivo
             GameObject rightHand = new GameObject("RightHand_Controller");
@@ -962,9 +963,10 @@ namespace VRRangeAcademy.Editor
             GameObject btnObj = CreateUIPanel(name, parent, anchor, anchoredPos, size, bgColor);
             Button btn = btnObj.AddComponent<Button>();
 
-            // BoxCollider con profundidad para detección inmediata por raycasts en VR
+            // BoxCollider con profundidad frontal para detección inmediata por raycasts en VR
             BoxCollider col = btnObj.AddComponent<BoxCollider>();
-            col.size = new Vector3(size.x, size.y, 20f);
+            col.size = new Vector3(size.x, size.y, 40f);
+            col.center = new Vector3(0f, 0f, -15f);
 
             ColorBlock cb = btn.colors;
             cb.normalColor = bgColor;

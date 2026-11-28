@@ -182,7 +182,8 @@ namespace VRRangeAcademy.UI
             {
                 currentColor = isTriggerDown ? clickColor : hoverColor;
 
-                if (justClicked && Time.time - lastClickTime > 0.22f)
+                bool canClick = justClicked || (isTriggerDown && Time.time - lastClickTime > 0.40f);
+                if (canClick && Time.time - lastClickTime > 0.20f)
                 {
                     lastClickTime = Time.time;
                     if (hoveredButton != null)
@@ -191,7 +192,7 @@ namespace VRRangeAcademy.UI
                     }
                     else if (hoveredPiece != null)
                     {
-                        var player = Object.FindFirstObjectByType<AssemblyPlayerController>();
+                        var player = Object.FindAnyObjectByType<AssemblyPlayerController>();
                         if (player != null)
                         {
                             player.OnPointerPieceClick(hoveredPiece, transform);
@@ -220,41 +221,76 @@ namespace VRRangeAcademy.UI
 
         private bool CheckClickInput()
         {
-            // 1. VR Controller Tracker
+            XRNode node = controllerTracker != null ? controllerTracker.HandNode : XRNode.RightHand;
+
+            // 1. VR Controller Tracker asociado a este puntero
             if (controllerTracker != null)
             {
-                if (controllerTracker.IsTriggerPressed(0.45f) || controllerTracker.IsPrimaryButtonPressed())
+                if (controllerTracker.IsTriggerPressed(0.35f) ||
+                    controllerTracker.IsPrimaryButtonPressed() ||
+                    controllerTracker.IsSecondaryButtonPressed() ||
+                    controllerTracker.IsGripPressed(0.65f))
                 {
                     return true;
                 }
             }
 
-            // 2. New Input System XRController (Meta Quest 3)
+            // 2. New Input System XRController (Meta Quest 3 Touch Plus nativo)
 #if ENABLE_INPUT_SYSTEM
-            var rightCtrl = UnityEngine.InputSystem.XR.XRController.rightHand;
-            if (rightCtrl != null)
+            var ctrl = (node == XRNode.LeftHand) ? UnityEngine.InputSystem.XR.XRController.leftHand : UnityEngine.InputSystem.XR.XRController.rightHand;
+            if (ctrl != null)
             {
-                var trig = rightCtrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
-                if (trig != null && trig.ReadValue() > 0.45f) return true;
-                var prim = rightCtrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
+                var trig = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
+                if (trig != null && trig.ReadValue() > 0.35f) return true;
+                var trigBtn = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("triggerPressed");
+                if (trigBtn != null && trigBtn.isPressed) return true;
+                var prim = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
+                if (prim != null && prim.isPressed) return true;
+                var sec = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("secondaryButton");
+                if (sec != null && sec.isPressed) return true;
+                var grip = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("grip");
+                if (grip != null && grip.ReadValue() > 0.65f) return true;
+            }
+
+            // Fallback al otro mando en New Input System
+            var otherCtrl = (node == XRNode.LeftHand) ? UnityEngine.InputSystem.XR.XRController.rightHand : UnityEngine.InputSystem.XR.XRController.leftHand;
+            if (otherCtrl != null)
+            {
+                var trig = otherCtrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
+                if (trig != null && trig.ReadValue() > 0.35f) return true;
+                var prim = otherCtrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
                 if (prim != null && prim.isPressed) return true;
             }
 #endif
 
-            // 3. OpenXR InputDevices directo (Fallback para Mano Derecha)
-            var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            if (rightDevice.isValid)
+            // 3. OpenXR InputDevices directo (Bridge nativo)
+            var dev = InputDevices.GetDeviceAtXRNode(node);
+            if (dev.isValid)
             {
-                if (rightDevice.TryGetFeatureValue(CommonUsages.trigger, out float trig) && trig > 0.45f) return true;
-                if (rightDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool aBtn) && aBtn) return true;
+                if (dev.TryGetFeatureValue(CommonUsages.trigger, out float trig) && trig > 0.35f) return true;
+                if (dev.TryGetFeatureValue(CommonUsages.triggerButton, out bool tb) && tb) return true;
+                if (dev.TryGetFeatureValue(CommonUsages.primaryButton, out bool aBtn) && aBtn) return true;
+                if (dev.TryGetFeatureValue(CommonUsages.secondaryButton, out bool bBtn) && bBtn) return true;
+                if (dev.TryGetFeatureValue(CommonUsages.grip, out float grp) && grp > 0.65f) return true;
+            }
+
+            // Fallback al otro nodo OpenXR
+            var otherNode = (node == XRNode.LeftHand) ? XRNode.RightHand : XRNode.LeftHand;
+            var otherDev = InputDevices.GetDeviceAtXRNode(otherNode);
+            if (otherDev.isValid)
+            {
+                if (otherDev.TryGetFeatureValue(CommonUsages.trigger, out float trig) && trig > 0.35f) return true;
+                if (otherDev.TryGetFeatureValue(CommonUsages.triggerButton, out bool tb) && tb) return true;
+                if (otherDev.TryGetFeatureValue(CommonUsages.primaryButton, out bool aBtn) && aBtn) return true;
             }
 
             // 4. Fallback Teclado / Ratón (Desktop / Editor)
 #if ENABLE_INPUT_SYSTEM
             if (UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.isPressed) return true;
             if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed) return true;
+            if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.spaceKey.isPressed) return true;
 #else
-            if (Input.GetMouseButton(0) || Input.GetKey(KeyCode.E)) return true;
+            if (Input.GetMouseButton(0) || Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.Space)) return true;
 #endif
 
             return false;
@@ -262,14 +298,36 @@ namespace VRRangeAcademy.UI
 
         private void ExecuteButtonClick(Button btn)
         {
+            Debug.Log($"[VRRaycastPointer] Click ejecutado sobre botón UI: '{btn.gameObject.name}'");
             TriggerHaptic(0.7f, 0.1f);
 
-            if (audioSource != null && clickAudioClip != null)
+            if (audioSource != null)
             {
-                audioSource.PlayOneShot(clickAudioClip, 0.8f);
+                if (clickAudioClip != null)
+                {
+                    audioSource.PlayOneShot(clickAudioClip, 0.8f);
+                }
+                else
+                {
+                    audioSource.PlayOneShot(CreateClickBeep());
+                }
             }
 
             btn.onClick.Invoke();
+        }
+
+        private AudioClip CreateClickBeep()
+        {
+            int sampleRate = 44100;
+            float freq = 880;
+            AudioClip clip = AudioClip.Create("PointerBeep", sampleRate / 12, 1, sampleRate, false);
+            float[] data = new float[sampleRate / 12];
+            for (int i = 0; i < data.Length; i++)
+            {
+                data[i] = Mathf.Sin(2 * Mathf.PI * freq * i / sampleRate) * Mathf.Exp(-7f * i / data.Length);
+            }
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private void TriggerHaptic(float amplitude, float duration)
@@ -280,10 +338,11 @@ namespace VRRangeAcademy.UI
                 return;
             }
 
-            var rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            if (rightDevice.isValid)
+            XRNode node = controllerTracker != null ? controllerTracker.HandNode : XRNode.RightHand;
+            var device = InputDevices.GetDeviceAtXRNode(node);
+            if (device.isValid)
             {
-                rightDevice.SendHapticImpulse(0, amplitude, duration);
+                device.SendHapticImpulse(0, amplitude, duration);
             }
         }
 

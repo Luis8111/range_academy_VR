@@ -164,9 +164,16 @@ namespace VRRangeAcademy.Player
         #region Helpers de Entrada (Input)
         public float GetTrigger()
         {
-            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.trigger, out float val))
+            if (targetDevice.isValid)
             {
-                return val;
+                if (targetDevice.TryGetFeatureValue(CommonUsages.trigger, out float val) && val > 0.05f)
+                {
+                    return val;
+                }
+                if (targetDevice.TryGetFeatureValue(CommonUsages.triggerButton, out bool btn) && btn)
+                {
+                    return 1f;
+                }
             }
 
 #if ENABLE_INPUT_SYSTEM
@@ -174,7 +181,13 @@ namespace VRRangeAcademy.Player
             if (ctrl != null)
             {
                 var triggerControl = ctrl.GetChildControl<AxisControl>("trigger");
-                if (triggerControl != null) return triggerControl.ReadValue();
+                if (triggerControl != null)
+                {
+                    float v = triggerControl.ReadValue();
+                    if (v > 0.05f) return v;
+                }
+                var trigPressed = ctrl.GetChildControl<ButtonControl>("triggerPressed");
+                if (trigPressed != null && trigPressed.isPressed) return 1f;
             }
 #endif
             return 0f;

@@ -516,6 +516,7 @@ namespace VRRangeAcademy.Editor
 
             var leftTracker = leftHand.AddComponent<VRRangeAcademy.Player.VRControllerTracker>();
             leftTracker.SetNode(UnityEngine.XR.XRNode.LeftHand, new Vector3(-0.24f, 1.20f, 0.65f), new Vector3(22f, -15f, -12f));
+            leftHand.AddComponent<VRRangeAcademy.UI.VRRaycastPointer>();
 
             var rightTpd = rightHand.GetComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>() ?? rightHand.AddComponent<UnityEngine.SpatialTracking.TrackedPoseDriver>();
             rightTpd.SetPoseSource(UnityEngine.SpatialTracking.TrackedPoseDriver.DeviceType.GenericXRController, UnityEngine.SpatialTracking.TrackedPoseDriver.TrackedPose.RightPose);

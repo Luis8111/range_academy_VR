@@ -77,20 +77,22 @@ namespace VRRangeAcademy.UI
 
         public void OnStartTrainingClicked()
         {
+            Debug.Log("[MainMenu] Botón 'Comenzar Capacitación' presionado");
             PlayerPrefs.SetInt("DirectToRange", 0);
             PlayerPrefs.Save();
             PlaySound(clickSound, 800f);
-            ShowToast("Iniciando Capacitación de Manipulación Segura...", 2.5f);
-            StartCoroutine(LoadSceneDelayed(trainingSceneName, 1.2f));
+            ShowToast("Iniciando Capacitación de Manipulación Segura...", 2.0f);
+            StartCoroutine(LoadSceneDelayed(trainingSceneName, 0.25f));
         }
 
         public void OnFreeRangeClicked()
         {
+            Debug.Log("[MainMenu] Botón 'Campo de Tiro Libre' presionado");
             PlayerPrefs.SetInt("DirectToRange", 1);
             PlayerPrefs.Save();
             PlaySound(clickSound, 800f);
             ShowToast("Accediendo al Polígono de Tiro Libre...", 2.0f);
-            StartCoroutine(LoadSceneDelayed(freeRangeSceneName, 0.8f));
+            StartCoroutine(LoadSceneDelayed(freeRangeSceneName, 0.25f));
         }
 
         public void OnCalibrationClicked()
@@ -173,14 +175,57 @@ namespace VRRangeAcademy.UI
 
         private IEnumerator LoadSceneDelayed(string sceneName, float delay)
         {
-            yield return new WaitForSeconds(delay);
-            if (!string.IsNullOrEmpty(sceneName) && Application.CanStreamedLevelBeLoaded(sceneName))
+            if (delay > 0.01f)
+            {
+                yield return new WaitForSeconds(delay);
+            }
+
+            Debug.Log($"[MainMenu] Cargando escena de destino: '{sceneName}'");
+
+            bool loaded = false;
+
+            // 1. Intentar cargar directamente por nombre simple
+            try
             {
                 SceneManager.LoadScene(sceneName);
+                loaded = true;
+                yield break;
             }
-            else
+            catch (System.Exception ex)
             {
-                Debug.LogWarning($"[MainMenu] Escena '{sceneName}' no encontrada en Build Settings. Verifique la configuración.");
+                Debug.LogWarning($"[MainMenu] Carga por nombre directo falló para '{sceneName}': {ex.Message}. Probando ruta completa...");
+            }
+
+            // 2. Intentar cargar por ruta completa dentro de Assets/Scenes/
+            if (!loaded)
+            {
+                try
+                {
+                    SceneManager.LoadScene($"Assets/Scenes/{sceneName}.unity");
+                    loaded = true;
+                    yield break;
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[MainMenu] Carga por ruta completa falló para 'Assets/Scenes/{sceneName}.unity': {ex.Message}. Probando índice Build Settings...");
+                }
+            }
+
+            // 3. Fallback infalible por índice de Build Settings
+            // 0 = MainMenu, 1 = WeaponAssembly, 2 = ShootingRange
+            if (!loaded)
+            {
+                int targetIndex = (sceneName.ToLower().Contains("shooting") || sceneName.ToLower().Contains("poligono")) ? 2 : 1;
+                try
+                {
+                    Debug.Log($"[MainMenu] Cargando por índice de Build Settings: {targetIndex}");
+                    SceneManager.LoadScene(targetIndex);
+                    loaded = true;
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogError($"[MainMenu] Error crítico al cargar escena por índice {targetIndex}: {ex.Message}");
+                }
             }
         }
 
