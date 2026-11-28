@@ -4,6 +4,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.XR;
 using CommonUsages = UnityEngine.XR.CommonUsages;
 using VRRangeAcademy.Player;
+using VRRangeAcademy.Assembly;
 
 namespace VRRangeAcademy.UI
 {
@@ -37,6 +38,7 @@ namespace VRRangeAcademy.UI
         private Material reticleMat;
 
         private Button hoveredButton = null;
+        private AssemblyPiece hoveredPiece = null;
         private bool wasTriggerPressed = false;
         private float lastClickTime = 0f;
 
@@ -118,6 +120,7 @@ namespace VRRangeAcademy.UI
             Vector3 endPos = transform.position + transform.forward * defaultLength;
             bool hitSomething = false;
             Button hitButton = null;
+            AssemblyPiece hitPiece = null;
 
             if (Physics.Raycast(ray, out RaycastHit hit, defaultLength, raycastLayerMask))
             {
@@ -131,13 +134,39 @@ namespace VRRangeAcademy.UI
                     var parentSelectable = hit.collider.GetComponentInParent<Selectable>();
                     if (parentSelectable is Button b) hitButton = b;
                 }
+
+                if (hitButton == null)
+                {
+                    hitPiece = hit.collider.GetComponentInParent<AssemblyPiece>();
+                }
+            }
+
+            // Si el raycast fino no detectó una pieza pero apuntamos hacia la mesa,
+            // un SphereCastAll cónico (radio 15cm) atraviesa colisionadores decorativos y busca piezas
+            if (hitButton == null && hitPiece == null)
+            {
+                RaycastHit[] sHits = Physics.SphereCastAll(ray, 0.15f, defaultLength, raycastLayerMask);
+                float bestDist = float.MaxValue;
+                for (int i = 0; i < sHits.Length; i++)
+                {
+                    var p = sHits[i].collider.GetComponentInParent<AssemblyPiece>();
+                    if (p != null && sHits[i].distance < bestDist)
+                    {
+                        bestDist = sHits[i].distance;
+                        hitPiece = p;
+                        endPos = sHits[i].point;
+                        hitSomething = true;
+                    }
+                }
             }
 
             // Actualizar estado de hover
-            if (hitButton != hoveredButton)
+            bool isHovering = (hitButton != null && hitButton.interactable) || (hitPiece != null);
+            if (hitButton != hoveredButton || hitPiece != hoveredPiece)
             {
                 hoveredButton = hitButton;
-                if (hoveredButton != null && hoveredButton.interactable)
+                hoveredPiece = hitPiece;
+                if (isHovering)
                 {
                     TriggerHaptic(0.35f, 0.05f);
                 }
@@ -149,14 +178,25 @@ namespace VRRangeAcademy.UI
             wasTriggerPressed = isTriggerDown;
 
             Color currentColor = normalColor;
-            if (hoveredButton != null && hoveredButton.interactable)
+            if (isHovering)
             {
                 currentColor = isTriggerDown ? clickColor : hoverColor;
 
-                if (justClicked && Time.time - lastClickTime > 0.25f)
+                if (justClicked && Time.time - lastClickTime > 0.22f)
                 {
                     lastClickTime = Time.time;
-                    ExecuteButtonClick(hoveredButton);
+                    if (hoveredButton != null)
+                    {
+                        ExecuteButtonClick(hoveredButton);
+                    }
+                    else if (hoveredPiece != null)
+                    {
+                        var player = Object.FindFirstObjectByType<AssemblyPlayerController>();
+                        if (player != null)
+                        {
+                            player.OnPointerPieceClick(hoveredPiece, transform);
+                        }
+                    }
                 }
             }
 
@@ -171,7 +211,7 @@ namespace VRRangeAcademy.UI
                 if (hitSomething)
                 {
                     reticleObj.transform.position = endPos - transform.forward * 0.005f;
-                    reticleObj.transform.rotation = Quaternion.LookRotation(hit.normal);
+                    reticleObj.transform.rotation = Quaternion.LookRotation(hit.normal != Vector3.zero ? hit.normal : -transform.forward);
                     reticleMat.color = currentColor;
                     if (reticleMat.HasProperty("_BaseColor")) reticleMat.SetColor("_BaseColor", currentColor);
                 }

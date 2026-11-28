@@ -294,6 +294,7 @@ namespace VRRangeAcademy.Editor
             matObj.transform.localPosition = new Vector3(0f, 1.055f, 0f);
             matObj.transform.localScale = new Vector3(1.68f, 0.014f, 0.74f);
             matObj.GetComponent<MeshRenderer>().sharedMaterial = matMat;
+            Object.DestroyImmediate(matObj.GetComponent<Collider>()); // Sin collider para no interferir con los raycasts a las piezas
 
             // Borde / marco estético del tapete
             var matBorder = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -527,6 +528,11 @@ namespace VRRangeAcademy.Editor
 
             // Controlador híbrido (Desktop WASD + Ratón + VR Meta Quest 3)
             var controllerComp = rigGo.AddComponent<Assembly.AssemblyPlayerController>();
+            var soCtrl = new SerializedObject(controllerComp);
+            soCtrl.FindProperty("playerCamera").objectReferenceValue = cam;
+            soCtrl.FindProperty("leftHandAnchor").objectReferenceValue = leftHand.transform;
+            soCtrl.FindProperty("rightHandAnchor").objectReferenceValue = rightHand.transform;
+            soCtrl.ApplyModifiedProperties();
 
             // Event System si no existe
             if (Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() == null)

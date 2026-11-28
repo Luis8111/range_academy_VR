@@ -594,12 +594,12 @@ namespace VRRangeAcademy.Assembly
             }
         }
 
-        private AssemblyPiece FindNearbyOrRaycastPiece(Transform hand)
+        public AssemblyPiece FindNearbyOrRaycastPiece(Transform hand)
         {
             if (hand == null) return hoveredPiece;
 
-            // Proximidad física directa (28cm alrededor del mando Touch Plus)
-            Collider[] hits = Physics.OverlapSphere(hand.position, 0.28f, interactableLayer);
+            // 1. Proximidad física directa aumentada (55cm para alcanzar cómodamente sobre la mesa de trabajo)
+            Collider[] hits = Physics.OverlapSphere(hand.position, 0.55f);
             AssemblyPiece bestNear = null;
             float bestDist = float.MaxValue;
             for (int i = 0; i < hits.Length; i++)
@@ -617,15 +617,42 @@ namespace VRRangeAcademy.Assembly
             }
             if (bestNear != null) return bestNear;
 
-            // Raycast frontal desde el mando
+            // 2. SphereCastAll cónico desde el mando para penetrar a través de la mesa o tapete
             Ray ray = new Ray(hand.position, hand.forward);
-            if (Physics.Raycast(ray, out RaycastHit rHit, maxInteractDistance, interactableLayer))
+            RaycastHit[] rayHits = Physics.SphereCastAll(ray, 0.18f, maxInteractDistance);
+            AssemblyPiece bestRayPiece = null;
+            float bestRayDist = float.MaxValue;
+            for (int i = 0; i < rayHits.Length; i++)
             {
-                var p = rHit.collider.GetComponentInParent<AssemblyPiece>();
-                if (p != null) return p;
+                var p = rayHits[i].collider.GetComponentInParent<AssemblyPiece>();
+                if (p != null && rayHits[i].distance < bestRayDist)
+                {
+                    bestRayDist = rayHits[i].distance;
+                    bestRayPiece = p;
+                }
             }
+            if (bestRayPiece != null) return bestRayPiece;
 
             return hoveredPiece;
+        }
+
+        public void OnPointerPieceClick(AssemblyPiece piece, Transform hand)
+        {
+            if (piece == null) return;
+
+            if (heldPiece == null)
+            {
+                heldPiece = piece;
+                activeGrabberTransform = hand != null ? hand : (rightHandAnchor != null ? rightHandAnchor : transform);
+                heldPiece.Grab(activeGrabberTransform);
+                TriggerHaptic(XRNode.RightHand, 0.85f, 0.15f);
+            }
+            else if (heldPiece == piece)
+            {
+                heldPiece.Release();
+                heldPiece = null;
+                activeGrabberTransform = null;
+            }
         }
 
         public static void TriggerHaptic(XRNode node, float amplitude = 0.6f, float duration = 0.1f)
@@ -647,12 +674,19 @@ namespace VRRangeAcademy.Assembly
 
             // Detectar si estamos apuntando a una pieza (suelta o ensamblada para desarmar)
             hoveredPiece = null;
-            if (heldPiece == null && Physics.Raycast(ray, out RaycastHit hit, maxInteractDistance, interactableLayer))
+            if (heldPiece == null)
             {
-                var piece = hit.collider.GetComponentInParent<AssemblyPiece>();
-                if (piece != null)
+                if (IsVRPresent() && rightHandAnchor != null)
                 {
-                    hoveredPiece = piece;
+                    hoveredPiece = FindNearbyOrRaycastPiece(rightHandAnchor);
+                }
+                else if (Physics.Raycast(ray, out RaycastHit hit, maxInteractDistance, interactableLayer))
+                {
+                    var piece = hit.collider.GetComponentInParent<AssemblyPiece>();
+                    if (piece != null)
+                    {
+                        hoveredPiece = piece;
+                    }
                 }
             }
 

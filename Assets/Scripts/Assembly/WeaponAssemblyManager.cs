@@ -409,6 +409,24 @@ namespace VRRangeAcademy.Assembly
             isDisassemblyCompleted = false;
         }
 
+        private GameObject LoadWeaponPrefab(WeaponData w)
+        {
+            if (w == null) return null;
+            GameObject prefab = Resources.Load<GameObject>(w.weaponId);
+            if (prefab == null)
+            {
+                if (w.weaponId == "M4A1") prefab = Resources.Load<GameObject>("M4_8");
+                else if (w.weaponId == "UZI") prefab = Resources.Load<GameObject>("Uzi");
+            }
+#if UNITY_EDITOR
+            if (prefab == null && !string.IsNullOrEmpty(w.fbxPath))
+            {
+                prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(w.fbxPath);
+            }
+#endif
+            return prefab;
+        }
+
         private void BuildWeaponHologram(WeaponData w)
         {
             if (hologramContainer == null) return;
@@ -417,14 +435,8 @@ namespace VRRangeAcademy.Assembly
             hologramContainer.rotation = Quaternion.Euler(w.hologramEuler);
             hologramContainer.localScale = Vector3.one * w.modelScale;
 
-            // Cargar modelo FBX
-            GameObject prefab = Resources.Load<GameObject>(w.weaponId);
-            #if UNITY_EDITOR
-            if (prefab == null)
-             {
-                prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(w.fbxPath);
-             }
-            #endif
+            // Cargar modelo FBX o Prefab desde Resources
+            GameObject prefab = LoadWeaponPrefab(w);
             if (prefab != null)
             {
                 var ghost = Instantiate(prefab, hologramContainer);
@@ -482,13 +494,7 @@ namespace VRRangeAcademy.Assembly
         {
             if (piecesContainer == null) return;
 
-            GameObject prefab = Resources.Load<GameObject>(w.weaponId);
-            #if UNITY_EDITOR
-            if (prefab == null)
-             {
-                prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(w.fbxPath);
-             }
-            #endif
+            GameObject prefab = LoadWeaponPrefab(w);
 
             foreach (var part in w.parts)
             {
@@ -502,17 +508,25 @@ namespace VRRangeAcademy.Assembly
                 var mr = pieceGo.AddComponent<MeshRenderer>();
                 mr.sharedMaterial = gunMaterial;
 
-                // Buscar la submalla correspondiente
-                var mesh = FindSubmesh(w.fbxPath, part.meshName);
+                // Buscar la submalla correspondiente (desde prefab o AssetDatabase)
+                var mesh = FindSubmesh(prefab, w.fbxPath, part.meshName);
                 if (mesh != null) mf.sharedMesh = mesh;
 
-                // Collider
+                // Collider ajustado con un tamaño mínimo cómodo para agarre táctil o raycast en VR
                 var col = pieceGo.AddComponent<BoxCollider>();
-                Vector3 sz = col.size;
-                sz.x = Mathf.Max(sz.x, 0.08f);
-                sz.y = Mathf.Max(sz.y, 0.08f);
-                sz.z = Mathf.Max(sz.z, 0.08f);
-                col.size = sz;
+                if (mesh != null)
+                {
+                    col.center = mesh.bounds.center;
+                    Vector3 sz = mesh.bounds.size;
+                    sz.x = Mathf.Max(sz.x, 0.12f);
+                    sz.y = Mathf.Max(sz.y, 0.12f);
+                    sz.z = Mathf.Max(sz.z, 0.12f);
+                    col.size = sz;
+                }
+                else
+                {
+                    col.size = new Vector3(0.14f, 0.14f, 0.14f);
+                }
 
                 // Rigidbody
                 var rb = pieceGo.AddComponent<Rigidbody>();
@@ -525,7 +539,7 @@ namespace VRRangeAcademy.Assembly
                 pieceComp.pieceId = part.partId;
                 pieceComp.displayName = part.displayName;
                 pieceComp.functionDescription = part.functionDescription;
-                pieceComp.snapThresholdDistance = 0.22f;
+                pieceComp.snapThresholdDistance = 0.28f;
 
                 // Vincular su socket de destino
                 var socketTrans = hologramContainer.Find("Socket_" + part.partId);
@@ -562,8 +576,33 @@ namespace VRRangeAcademy.Assembly
 
         private AudioClip LoadPieceUnsnapClip(string weaponId, string partId)
         {
-#if UNITY_EDITOR
             string p = partId.ToLower();
+            string resourceAudio = "";
+            if (p.Contains("mag"))
+            {
+                resourceAudio = (weaponId == "M1911" || weaponId == "UZI")
+                    ? "Audio/sfx_wpn_hgn_reload_02_magOut"
+                    : "Audio/sfx_wpn_ar_reload_01_magOut";
+            }
+            else if (p.Contains("slide") || p.Contains("bolt"))
+            {
+                resourceAudio = (weaponId == "M1911")
+                    ? "Audio/sfx_wpn_hgn_reload_01_slideLock"
+                    : "Audio/sfx_wpn_ar_reload_04_charge";
+            }
+            else if (p.Contains("sight") || p.Contains("stock"))
+            {
+                resourceAudio = "Audio/sfx_wpn_ar_foley_equip_01";
+            }
+            else
+            {
+                resourceAudio = "Audio/sfx_wpn_hgn_foley_aim_02";
+            }
+
+            AudioClip clip = Resources.Load<AudioClip>(resourceAudio);
+            if (clip != null) return clip;
+
+#if UNITY_EDITOR
             if (p.Contains("mag"))
             {
                 return weaponId == "M1911" || weaponId == "UZI"
@@ -586,15 +625,28 @@ namespace VRRangeAcademy.Assembly
 #endif
         }
 
-        private Mesh FindSubmesh(string fbxPath, string meshName)
+        private Mesh FindSubmesh(GameObject prefab, string fbxPath, string meshName)
         {
-            #if UNITY_EDITOR
-            var assets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(fbxPath);
-            foreach (var a in assets)
+            if (prefab != null)
             {
-                if (a is Mesh m && m.name == meshName) return m;
+                foreach (var mf in prefab.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh != null && mf.sharedMesh.name == meshName)
+                    {
+                        return mf.sharedMesh;
+                    }
+                }
             }
-            #endif
+#if UNITY_EDITOR
+            if (!string.IsNullOrEmpty(fbxPath))
+            {
+                var assets = UnityEditor.AssetDatabase.LoadAllAssetsAtPath(fbxPath);
+                foreach (var a in assets)
+                {
+                    if (a is Mesh m && m.name == meshName) return m;
+                }
+            }
+#endif
             return null;
         }
 

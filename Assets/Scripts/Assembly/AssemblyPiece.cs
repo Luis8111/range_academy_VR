@@ -67,15 +67,17 @@ namespace VRRangeAcademy.Assembly
             {
                 if (holdParent != null)
                 {
-                    transform.position = holdParent.TransformPoint(holdOffset);
-                    transform.rotation = holdParent.rotation * holdRotOffset;
+                    Vector3 targetP = holdParent.TransformPoint(holdOffset);
+                    Quaternion targetR = holdParent.rotation * holdRotOffset;
+                    transform.position = Vector3.Lerp(transform.position, targetP, Time.deltaTime * 20f);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, targetR, Time.deltaTime * 20f);
                 }
 
                 // Chequear distancia al socket holográfico
                 if (targetSocket != null)
                 {
                     float dist = Vector3.Distance(transform.position, targetSocket.position);
-                    if (dist > snapThresholdDistance * 1.5f)
+                    if (dist > snapThresholdDistance * 1.3f)
                     {
                         canSnapAgain = true;
                     }
@@ -103,8 +105,18 @@ namespace VRRangeAcademy.Assembly
                 rb.useGravity = false;
             }
 
-            holdOffset = holder.InverseTransformPoint(transform.position);
-            holdRotOffset = Quaternion.Inverse(holder.rotation) * transform.rotation;
+            float dist = Vector3.Distance(transform.position, holder.position);
+            if (dist > 0.40f)
+            {
+                // Agarre a distancia mediante raycast o láser: colocarlo frente a la mano
+                holdOffset = new Vector3(0f, -0.04f, 0.18f);
+                holdRotOffset = Quaternion.identity;
+            }
+            else
+            {
+                holdOffset = holder.InverseTransformPoint(transform.position);
+                holdRotOffset = Quaternion.Inverse(holder.rotation) * transform.rotation;
+            }
 
             OnGrabbed?.Invoke(this);
         }
