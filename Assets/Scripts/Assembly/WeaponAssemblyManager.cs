@@ -47,7 +47,7 @@ namespace VRRangeAcademy.Assembly
         public static WeaponAssemblyManager Instance { get; private set; }
 
         [Header("Modo de Banco (Desarme / Ensamble)")]
-        public WorkbenchMode currentMode = WorkbenchMode.Disassembly;
+        public WorkbenchMode currentMode = WorkbenchMode.Assembly;
         public bool IsDirectRangeMode { get; private set; } = false;
 
         [Header("Definición de Armas")]
@@ -152,7 +152,7 @@ namespace VRRangeAcademy.Assembly
                 BuildWeaponHologram(curW);
                 if (hologramContainer != null)
                 {
-                    var ghost = hologramContainer.Find("ReferenceGhost_" + curW.weaponId);
+                    var ghost = hologramContainer.Find("Ghost_" + curW.weaponId);
                     if (ghost != null) ghost.gameObject.SetActive(false);
                 }
 
@@ -297,6 +297,7 @@ namespace VRRangeAcademy.Assembly
             }
             else
             {
+                currentMode = WorkbenchMode.Assembly;
                 LoadWeapon(currentWeaponIndex);
             }
         }
@@ -308,10 +309,18 @@ namespace VRRangeAcademy.Assembly
 
             StopAllCoroutines();
             isAssemblyCompleted = false;
+            isDisassemblyCompleted = false;
             totalSnappedCount = 0;
+            totalDisassembledCount = 0;
             currentStepIndex = 0;
 
             if (panelCompletion != null) panelCompletion.SetActive(false);
+
+            // Al cargar un arma en modo ensamblaje, bloquear polígono hasta completarla
+            if (currentMode == WorkbenchMode.Assembly && !IsDirectRangeMode && Shooting.ShootingRangeManager.Instance != null)
+            {
+                Shooting.ShootingRangeManager.Instance.LockRange();
+            }
 
             // 1. Limpiar piezas y holograma anteriores
             ClearActiveAssembly();
@@ -844,13 +853,11 @@ namespace VRRangeAcademy.Assembly
                 txtCompletionTitle.text = $"[!] ENSAMBLAJE DE {curW.weaponName.ToUpper()} COMPLETADO\nAcceso al Polígono de Tiro Desbloqueado";
             }
 
-            // Desbloquear el Polígono Integrado y equipar arma funcional
+            // Desbloquear el Polígono Integrado (el arma funcional se equipa al ingresar o pulsar "Acceder al Polígono")
             if (Shooting.ShootingRangeManager.Instance != null)
             {
                 Shooting.ShootingRangeManager.Instance.UnlockRange(curW.weaponName);
             }
-
-            EquipFunctionalWeaponToPlayer(curW);
         }
 
         public void EquipActiveWeapon()
@@ -875,23 +882,9 @@ namespace VRRangeAcademy.Assembly
             var cam = Camera.main;
             if (cam == null) return;
 
-            for (int i = cam.transform.childCount - 1; i >= 0; i--)
-            {
-                var child = cam.transform.GetChild(i);
-                if (child.name.StartsWith("Equipped_") || child.GetComponent<Shooting.WeaponShootingController>() != null)
-                {
-                    child.gameObject.SetActive(false);
-                    Destroy(child.gameObject);
-                }
-            }
+            UnequipFunctionalWeapon();
 
-            GameObject prefab = Resources.Load<GameObject>(w.weaponId);
-            #if UNITY_EDITOR
-            if (prefab == null)
-             {
-                prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(w.fbxPath);
-             }
-            #endif
+            GameObject prefab = LoadWeaponPrefab(w);
             if (prefab == null) return;
 
             var gunGo = Instantiate(prefab, cam.transform);
@@ -938,9 +931,27 @@ namespace VRRangeAcademy.Assembly
             }
         }
 
+        public void UnequipFunctionalWeapon()
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+
+            for (int i = cam.transform.childCount - 1; i >= 0; i--)
+            {
+                var child = cam.transform.GetChild(i);
+                if (child.name.StartsWith("Equipped_") || child.GetComponent<Shooting.WeaponShootingController>() != null)
+                {
+                    child.gameObject.SetActive(false);
+                    if (Application.isPlaying) Destroy(child.gameObject);
+                    else DestroyImmediate(child.gameObject);
+                }
+            }
+        }
+
         public void OnReturnToWorkbench()
         {
             PlaySound(snapClip, 1.0f);
+            UnequipFunctionalWeapon();
 
             // Teleportar al jugador frente al Banco de Trabajo de Ensamble (X=0, Z=0)
             var player = FindAnyObjectByType<AssemblyPlayerController>();

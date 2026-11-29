@@ -42,6 +42,9 @@ namespace VRRangeAcademy.UI
         private bool wasTriggerPressed = false;
         private float lastClickTime = 0f;
 
+        public AssemblyPiece HoveredPiece => hoveredPiece;
+        public Ray CurrentAimRay { get; private set; }
+
         private void Awake()
         {
             lineRenderer = GetComponent<LineRenderer>();
@@ -116,15 +119,23 @@ namespace VRRangeAcademy.UI
 
         private void Update()
         {
-            Ray ray = new Ray(transform.position, transform.forward);
-            Vector3 endPos = transform.position + transform.forward * defaultLength;
+            Ray ray = controllerTracker != null
+                ? controllerTracker.GetAimRay()
+                : new Ray(transform.position, transform.forward);
+            CurrentAimRay = ray;
+
+            Vector3 endPos = ray.origin + ray.direction * defaultLength;
+            Vector3 hitNormal = Vector3.zero;
             bool hitSomething = false;
             Button hitButton = null;
             AssemblyPiece hitPiece = null;
+            bool ignoreSnapped = WeaponAssemblyManager.Instance != null &&
+                                 WeaponAssemblyManager.Instance.currentMode == WorkbenchMode.Assembly;
 
             if (Physics.Raycast(ray, out RaycastHit hit, defaultLength, raycastLayerMask))
             {
                 endPos = hit.point;
+                hitNormal = hit.normal;
                 hitSomething = true;
                 hitButton = hit.collider.GetComponentInParent<Button>();
 
@@ -137,7 +148,11 @@ namespace VRRangeAcademy.UI
 
                 if (hitButton == null)
                 {
-                    hitPiece = hit.collider.GetComponentInParent<AssemblyPiece>();
+                    var candidate = hit.collider.GetComponentInParent<AssemblyPiece>();
+                    if (candidate != null && (!ignoreSnapped || !candidate.IsSnapped))
+                    {
+                        hitPiece = candidate;
+                    }
                 }
             }
 
@@ -150,11 +165,12 @@ namespace VRRangeAcademy.UI
                 for (int i = 0; i < sHits.Length; i++)
                 {
                     var p = sHits[i].collider.GetComponentInParent<AssemblyPiece>();
-                    if (p != null && sHits[i].distance < bestDist)
+                    if (p != null && (!ignoreSnapped || !p.IsSnapped) && sHits[i].distance < bestDist)
                     {
                         bestDist = sHits[i].distance;
                         hitPiece = p;
                         endPos = sHits[i].point;
+                        hitNormal = sHits[i].normal;
                         hitSomething = true;
                     }
                 }
@@ -172,7 +188,7 @@ namespace VRRangeAcademy.UI
                 }
             }
 
-            // Detección de clic (Gatillo VR o Botón A o Clic Izquierdo Desktop)
+            // Detección de clic sobre botones UI (el agarre continuo de piezas lo gestiona AssemblyPlayerController)
             bool isTriggerDown = CheckClickInput();
             bool justClicked = isTriggerDown && !wasTriggerPressed;
             wasTriggerPressed = isTriggerDown;
@@ -182,27 +198,15 @@ namespace VRRangeAcademy.UI
             {
                 currentColor = isTriggerDown ? clickColor : hoverColor;
 
-                bool canClick = justClicked || (isTriggerDown && Time.time - lastClickTime > 0.40f);
-                if (canClick && Time.time - lastClickTime > 0.20f)
+                if (justClicked && hoveredButton != null && hoveredButton.interactable && Time.time - lastClickTime > 0.20f)
                 {
                     lastClickTime = Time.time;
-                    if (hoveredButton != null)
-                    {
-                        ExecuteButtonClick(hoveredButton);
-                    }
-                    else if (hoveredPiece != null)
-                    {
-                        var player = Object.FindAnyObjectByType<AssemblyPlayerController>();
-                        if (player != null)
-                        {
-                            player.OnPointerPieceClick(hoveredPiece, transform);
-                        }
-                    }
+                    ExecuteButtonClick(hoveredButton);
                 }
             }
 
-            // Actualizar visuales del láser y retícula
-            lineRenderer.SetPosition(0, transform.position);
+            // Actualizar visuales del láser y retícula desde el origen/dirección Aim Pose
+            lineRenderer.SetPosition(0, ray.origin);
             lineRenderer.SetPosition(1, endPos);
             SetLaserColor(currentColor);
 
@@ -211,8 +215,8 @@ namespace VRRangeAcademy.UI
                 reticleObj.SetActive(hitSomething);
                 if (hitSomething)
                 {
-                    reticleObj.transform.position = endPos - transform.forward * 0.005f;
-                    reticleObj.transform.rotation = Quaternion.LookRotation(hit.normal != Vector3.zero ? hit.normal : -transform.forward);
+                    reticleObj.transform.position = endPos - ray.direction * 0.005f;
+                    reticleObj.transform.rotation = Quaternion.LookRotation(hitNormal != Vector3.zero ? hitNormal : -ray.direction);
                     reticleMat.color = currentColor;
                     if (reticleMat.HasProperty("_BaseColor")) reticleMat.SetColor("_BaseColor", currentColor);
                 }
@@ -223,7 +227,7 @@ namespace VRRangeAcademy.UI
         {
             XRNode node = controllerTracker != null ? controllerTracker.HandNode : XRNode.RightHand;
 
-            // 1. VR Controller Tracker asociado a este puntero
+            // 1. VR Controller Tracker asociado exclusivamente a este puntero
             if (controllerTracker != null)
             {
                 if (controllerTracker.IsTriggerPressed(0.35f) ||
@@ -235,7 +239,7 @@ namespace VRRangeAcademy.UI
                 }
             }
 
-            // 2. New Input System XRController (Meta Quest 3 Touch Plus nativo)
+            // 2. New Input System XRController (solo la mano correspondiente a este puntero)
 #if ENABLE_INPUT_SYSTEM
             var ctrl = (node == XRNode.LeftHand) ? UnityEngine.InputSystem.XR.XRController.leftHand : UnityEngine.InputSystem.XR.XRController.rightHand;
             if (ctrl != null)
@@ -251,19 +255,9 @@ namespace VRRangeAcademy.UI
                 var grip = ctrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("grip");
                 if (grip != null && grip.ReadValue() > 0.65f) return true;
             }
-
-            // Fallback al otro mando en New Input System
-            var otherCtrl = (node == XRNode.LeftHand) ? UnityEngine.InputSystem.XR.XRController.rightHand : UnityEngine.InputSystem.XR.XRController.leftHand;
-            if (otherCtrl != null)
-            {
-                var trig = otherCtrl.GetChildControl<UnityEngine.InputSystem.Controls.AxisControl>("trigger");
-                if (trig != null && trig.ReadValue() > 0.35f) return true;
-                var prim = otherCtrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
-                if (prim != null && prim.isPressed) return true;
-            }
 #endif
 
-            // 3. OpenXR InputDevices directo (Bridge nativo)
+            // 3. OpenXR InputDevices directo (solo este nodo)
             var dev = InputDevices.GetDeviceAtXRNode(node);
             if (dev.isValid)
             {
@@ -274,24 +268,17 @@ namespace VRRangeAcademy.UI
                 if (dev.TryGetFeatureValue(CommonUsages.grip, out float grp) && grp > 0.65f) return true;
             }
 
-            // Fallback al otro nodo OpenXR
-            var otherNode = (node == XRNode.LeftHand) ? XRNode.RightHand : XRNode.LeftHand;
-            var otherDev = InputDevices.GetDeviceAtXRNode(otherNode);
-            if (otherDev.isValid)
+            // 4. Fallback Teclado / Ratón (solo en modo PC Desktop, nunca cuando hay visor/simulador VR activo)
+            if (!DesktopPlayerController.IsVRPresent())
             {
-                if (otherDev.TryGetFeatureValue(CommonUsages.trigger, out float trig) && trig > 0.35f) return true;
-                if (otherDev.TryGetFeatureValue(CommonUsages.triggerButton, out bool tb) && tb) return true;
-                if (otherDev.TryGetFeatureValue(CommonUsages.primaryButton, out bool aBtn) && aBtn) return true;
-            }
-
-            // 4. Fallback Teclado / Ratón (Desktop / Editor)
 #if ENABLE_INPUT_SYSTEM
-            if (UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.isPressed) return true;
-            if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed) return true;
-            if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.spaceKey.isPressed) return true;
+                if (UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.isPressed) return true;
+                if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.eKey.isPressed) return true;
+                if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.spaceKey.isPressed) return true;
 #else
-            if (Input.GetMouseButton(0) || Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.Space)) return true;
+                if (Input.GetMouseButton(0) || Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.Space)) return true;
 #endif
+            }
 
             return false;
         }

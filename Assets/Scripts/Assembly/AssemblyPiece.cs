@@ -108,9 +108,20 @@ namespace VRRangeAcademy.Assembly
             float dist = Vector3.Distance(transform.position, holder.position);
             if (dist > 0.40f)
             {
-                // Agarre a distancia mediante raycast o láser: colocarlo frente a la mano
-                holdOffset = new Vector3(0f, -0.04f, 0.18f);
-                holdRotOffset = Quaternion.identity;
+                // Agarre a distancia mediante raycast o láser: colocarlo frente a la dirección de puntería de la mano
+                var tracker = holder.GetComponent<VRRangeAcademy.Player.VRControllerTracker>();
+                if (tracker != null)
+                {
+                    Ray aimRay = tracker.GetAimRay();
+                    Vector3 desiredWorldPos = aimRay.origin + aimRay.direction * 0.20f - Vector3.up * 0.02f;
+                    holdOffset = holder.InverseTransformPoint(desiredWorldPos);
+                    holdRotOffset = Quaternion.Inverse(holder.rotation) * transform.rotation;
+                }
+                else
+                {
+                    holdOffset = new Vector3(0f, -0.04f, 0.18f);
+                    holdRotOffset = Quaternion.identity;
+                }
             }
             else
             {

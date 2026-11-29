@@ -15,6 +15,11 @@ namespace VRRangeAcademy.Shooting
             if (player != null)
             {
                 var mgr = Object.FindAnyObjectByType<Assembly.WeaponAssemblyManager>();
+                if (mgr != null && !mgr.IsCompleted && !mgr.IsDirectRangeMode)
+                {
+                    return;
+                }
+
                 if (mgr != null)
                 {
                     mgr.EquipActiveWeapon();

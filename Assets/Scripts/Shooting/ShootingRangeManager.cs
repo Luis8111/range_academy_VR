@@ -55,6 +55,18 @@ namespace VRRangeAcademy.Shooting
             SetLightStatus(false);
         }
 
+        public void LockRange()
+        {
+            isRangeUnlocked = false;
+            SetLightStatus(false);
+            UpdateScoreboardUI("ESPERANDO VALIDACIÓN DE APRENDIZAJE MECÁNICO");
+            if (txtLastHitToast != null)
+            {
+                StopCoroutine("FadeToast");
+                txtLastHitToast.text = "";
+            }
+        }
+
         public void UnlockRange(string weaponName, bool instant = false)
         {
             activeWeaponName = weaponName;

@@ -57,6 +57,8 @@ namespace VRRangeAcademy.Assembly
 
         private VRControllerTracker leftTracker;
         private VRControllerTracker rightTracker;
+        private VRRangeAcademy.UI.VRRaycastPointer leftPointer;
+        private VRRangeAcademy.UI.VRRaycastPointer rightPointer;
 
         private void Awake()
         {
@@ -95,11 +97,13 @@ namespace VRRangeAcademy.Assembly
             {
                 leftTracker = leftHandAnchor.GetComponent<VRControllerTracker>() ?? leftHandAnchor.gameObject.AddComponent<VRControllerTracker>();
                 leftTracker.SetNode(XRNode.LeftHand, new Vector3(-0.24f, 1.25f, 0.42f), new Vector3(15f, -10f, 0f));
+                leftPointer = leftHandAnchor.GetComponent<VRRangeAcademy.UI.VRRaycastPointer>();
             }
             if (rightHandAnchor != null)
             {
                 rightTracker = rightHandAnchor.GetComponent<VRControllerTracker>() ?? rightHandAnchor.gameObject.AddComponent<VRControllerTracker>();
                 rightTracker.SetNode(XRNode.RightHand, new Vector3(0.24f, 1.25f, 0.42f), new Vector3(15f, 10f, 0f));
+                rightPointer = rightHandAnchor.GetComponent<VRRangeAcademy.UI.VRRaycastPointer>();
             }
 
             if (playerCamera != null)
@@ -179,11 +183,14 @@ namespace VRRangeAcademy.Assembly
 
             // Atajos de mandos VR (Meta Quest 3)
             // Botón 'Y' (mano izquierda - secondaryButton): Alternar entre Mesa de Armado y Polígono de Tiro
-            var leftDevice = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-            bool vrYPressed = false;
-            if (leftDevice.isValid && leftDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool yVal) && yVal)
+            bool vrYPressed = leftTracker != null && leftTracker.IsSecondaryButtonPressed();
+            if (!vrYPressed)
             {
-                vrYPressed = true;
+                var leftDevice = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+                if (leftDevice.isValid && leftDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool yVal) && yVal)
+                {
+                    vrYPressed = true;
+                }
             }
 
             if (vrYPressed && !wasVrRangeShortcutPressed)
@@ -250,11 +257,11 @@ namespace VRRangeAcademy.Assembly
 
         private void CheckShootingRangeZone()
         {
-            // Si el jugador entra al polígono (X > 1.6), asegurarse de equipar el arma funcional
+            // Si el jugador entra al polígono (X > 1.6), equipar el arma funcional solo si ya completó el ensamble o está en tiro libre
             if (transform.position.x > 1.6f)
             {
                 var mgr = Object.FindAnyObjectByType<WeaponAssemblyManager>();
-                if (mgr != null)
+                if (mgr != null && (mgr.IsCompleted || mgr.IsDirectRangeMode))
                 {
                     mgr.EquipActiveWeapon();
                 }
@@ -500,33 +507,33 @@ namespace VRRangeAcademy.Assembly
                 }
             }
 
-            // 2. Detección de Agarre con Mandos Quest 3 (Grip lateral o Gatillo frontal)
+            // 2. Detección de Agarre Continuo con Mandos Quest 3 (Grip lateral o Gatillo frontal)
             bool rightGrip = false;
             if (rightTracker != null)
             {
-                rightGrip = rightTracker.IsGripPressed(0.45f) || rightTracker.IsTriggerPressed(0.45f);
+                rightGrip = rightTracker.IsGripPressed(0.35f) || rightTracker.IsTriggerPressed(0.35f);
             }
             else if (rightDevice.isValid)
             {
-                if (rightDevice.TryGetFeatureValue(CommonUsages.grip, out float rG)) rightGrip = rG > 0.45f;
-                if (!rightGrip && rightDevice.TryGetFeatureValue(CommonUsages.trigger, out float rT)) rightGrip = rT > 0.45f;
+                if (rightDevice.TryGetFeatureValue(CommonUsages.grip, out float rG)) rightGrip = rG > 0.35f;
+                if (!rightGrip && rightDevice.TryGetFeatureValue(CommonUsages.trigger, out float rT)) rightGrip = rT > 0.35f;
             }
 
             bool leftGrip = false;
             if (leftTracker != null)
             {
-                leftGrip = leftTracker.IsGripPressed(0.45f) || leftTracker.IsTriggerPressed(0.45f);
+                leftGrip = leftTracker.IsGripPressed(0.35f) || leftTracker.IsTriggerPressed(0.35f);
             }
             else if (leftDevice.isValid)
             {
-                if (leftDevice.TryGetFeatureValue(CommonUsages.grip, out float lG)) leftGrip = lG > 0.45f;
-                if (!leftGrip && leftDevice.TryGetFeatureValue(CommonUsages.trigger, out float lT)) leftGrip = lT > 0.45f;
+                if (leftDevice.TryGetFeatureValue(CommonUsages.grip, out float lG)) leftGrip = lG > 0.35f;
+                if (!leftGrip && leftDevice.TryGetFeatureValue(CommonUsages.trigger, out float lT)) leftGrip = lT > 0.35f;
             }
 
-            // Mano Derecha: Agarre / Desarme
+            // Mano Derecha: Agarre continuo mientras se mantenga presionado Grip / Gatillo
             if (rightGrip && !wasVrRightGrip && heldPiece == null)
             {
-                var piece = FindNearbyOrRaycastPiece(rightHandAnchor);
+                var piece = FindNearbyOrRaycastPiece(rightHandAnchor, rightPointer);
                 if (piece != null)
                 {
                     heldPiece = piece;
@@ -535,17 +542,17 @@ namespace VRRangeAcademy.Assembly
                     TriggerHaptic(XRNode.RightHand, 0.85f, 0.15f);
                 }
             }
-            else if (!rightGrip && wasVrRightGrip && heldPiece != null && activeGrabberTransform == rightHandAnchor)
+            else if (!rightGrip && heldPiece != null && activeGrabberTransform == rightHandAnchor)
             {
                 heldPiece.Release();
                 heldPiece = null;
                 activeGrabberTransform = null;
             }
 
-            // Mano Izquierda: Agarre / Desarme
+            // Mano Izquierda: Agarre continuo mientras se mantenga presionado Grip / Gatillo
             if (leftGrip && !wasVrLeftGrip && heldPiece == null)
             {
-                var piece = FindNearbyOrRaycastPiece(leftHandAnchor);
+                var piece = FindNearbyOrRaycastPiece(leftHandAnchor, leftPointer);
                 if (piece != null)
                 {
                     heldPiece = piece;
@@ -554,7 +561,7 @@ namespace VRRangeAcademy.Assembly
                     TriggerHaptic(XRNode.LeftHand, 0.85f, 0.15f);
                 }
             }
-            else if (!leftGrip && wasVrLeftGrip && heldPiece != null && activeGrabberTransform == leftHandAnchor)
+            else if (!leftGrip && heldPiece != null && activeGrabberTransform == leftHandAnchor)
             {
                 heldPiece.Release();
                 heldPiece = null;
@@ -565,8 +572,8 @@ namespace VRRangeAcademy.Assembly
             wasVrLeftGrip = leftGrip;
 
             // 3. Botón para alternar modo Armar / Desarmar en mandos VR (Botón 'X' en mano izquierda)
-            bool vrToggleMode = false;
-            if (leftDevice.isValid && leftDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool xBtn) && xBtn)
+            bool vrToggleMode = leftTracker != null && leftTracker.IsPrimaryButtonPressed();
+            if (!vrToggleMode && leftDevice.isValid && leftDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool xBtn) && xBtn)
             {
                 vrToggleMode = true;
             }
@@ -588,24 +595,29 @@ namespace VRRangeAcademy.Assembly
             wasVrToggleModePressed = vrToggleMode;
 
             // 4. Botón 'B' en mano derecha para soltar pieza de forma forzada si estuviera atorada
-            if (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool bBtn) && bBtn && heldPiece != null)
+            bool bPressed = (rightTracker != null && rightTracker.IsSecondaryButtonPressed()) ||
+                            (rightDevice.isValid && rightDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool bBtn) && bBtn);
+            if (bPressed && heldPiece != null)
             {
                 DropHeldPiece();
             }
         }
 
-        public AssemblyPiece FindNearbyOrRaycastPiece(Transform hand)
+        public AssemblyPiece FindNearbyOrRaycastPiece(Transform hand, VRRangeAcademy.UI.VRRaycastPointer pointer = null)
         {
             if (hand == null) return hoveredPiece;
 
-            // 1. Proximidad física directa aumentada (55cm para alcanzar cómodamente sobre la mesa de trabajo)
-            Collider[] hits = Physics.OverlapSphere(hand.position, 0.55f);
+            bool ignoreSnapped = WeaponAssemblyManager.Instance != null &&
+                                 WeaponAssemblyManager.Instance.currentMode == WorkbenchMode.Assembly;
+
+            // 1. Proximidad física directa a la mano (18cm para agarrar exactamente la pieza que tocamos)
+            Collider[] hits = Physics.OverlapSphere(hand.position, 0.18f);
             AssemblyPiece bestNear = null;
             float bestDist = float.MaxValue;
             for (int i = 0; i < hits.Length; i++)
             {
                 var p = hits[i].GetComponentInParent<AssemblyPiece>();
-                if (p != null)
+                if (p != null && (!ignoreSnapped || !p.IsSnapped))
                 {
                     float d = Vector3.Distance(hand.position, p.transform.position);
                     if (d < bestDist)
@@ -617,15 +629,22 @@ namespace VRRangeAcademy.Assembly
             }
             if (bestNear != null) return bestNear;
 
-            // 2. SphereCastAll cónico desde el mando para penetrar a través de la mesa o tapete
-            Ray ray = new Ray(hand.position, hand.forward);
-            RaycastHit[] rayHits = Physics.SphereCastAll(ray, 0.18f, maxInteractDistance);
+            // 2. Si el puntero láser ya tiene una pieza en foco, priorizarla para precisión exacta
+            if (pointer != null && pointer.HoveredPiece != null && (!ignoreSnapped || !pointer.HoveredPiece.IsSnapped))
+            {
+                return pointer.HoveredPiece;
+            }
+
+            // 3. SphereCastAll cónico usando el rayo Aim Pose del mando
+            var tracker = hand.GetComponent<VRControllerTracker>();
+            Ray ray = tracker != null ? tracker.GetAimRay() : new Ray(hand.position, hand.forward);
+            RaycastHit[] rayHits = Physics.SphereCastAll(ray, 0.16f, maxInteractDistance);
             AssemblyPiece bestRayPiece = null;
             float bestRayDist = float.MaxValue;
             for (int i = 0; i < rayHits.Length; i++)
             {
                 var p = rayHits[i].collider.GetComponentInParent<AssemblyPiece>();
-                if (p != null && rayHits[i].distance < bestRayDist)
+                if (p != null && (!ignoreSnapped || !p.IsSnapped) && rayHits[i].distance < bestRayDist)
                 {
                     bestRayDist = rayHits[i].distance;
                     bestRayPiece = p;
@@ -633,26 +652,17 @@ namespace VRRangeAcademy.Assembly
             }
             if (bestRayPiece != null) return bestRayPiece;
 
-            return hoveredPiece;
+            return null;
         }
 
         public void OnPointerPieceClick(AssemblyPiece piece, Transform hand)
         {
-            if (piece == null) return;
+            if (piece == null || heldPiece != null) return;
 
-            if (heldPiece == null)
-            {
-                heldPiece = piece;
-                activeGrabberTransform = hand != null ? hand : (rightHandAnchor != null ? rightHandAnchor : transform);
-                heldPiece.Grab(activeGrabberTransform);
-                TriggerHaptic(XRNode.RightHand, 0.85f, 0.15f);
-            }
-            else if (heldPiece == piece)
-            {
-                heldPiece.Release();
-                heldPiece = null;
-                activeGrabberTransform = null;
-            }
+            heldPiece = piece;
+            activeGrabberTransform = hand != null ? hand : (rightHandAnchor != null ? rightHandAnchor : transform);
+            heldPiece.Grab(activeGrabberTransform);
+            TriggerHaptic(XRNode.RightHand, 0.85f, 0.15f);
         }
 
         public static void TriggerHaptic(XRNode node, float amplitude = 0.6f, float duration = 0.1f)
@@ -668,67 +678,81 @@ namespace VRRangeAcademy.Assembly
         {
             if (playerCamera == null) return;
 
+            // En VR (Meta Quest 3 / Meta XR Simulator), la interacción de agarre continuo se gestiona en UpdateVrControllers()
+            // y los botones UI mediante VRRaycastPointer. Evitamos que los clics del ratón del simulador interfieran.
+            if (IsVRPresent())
+            {
+                hoveredPiece = heldPiece == null
+                    ? (rightPointer != null && rightPointer.HoveredPiece != null
+                        ? rightPointer.HoveredPiece
+                        : FindNearbyOrRaycastPiece(rightHandAnchor, rightPointer))
+                    : null;
+                return;
+            }
+
+            bool ignoreSnapped = WeaponAssemblyManager.Instance != null &&
+                                 WeaponAssemblyManager.Instance.currentMode == WorkbenchMode.Assembly;
+
             Ray ray = isCursorLocked
                 ? playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f))
                 : (Mouse.current != null ? playerCamera.ScreenPointToRay(Mouse.current.position.ReadValue()) : default);
 
-            // Detectar si estamos apuntando a una pieza (suelta o ensamblada para desarmar)
+            // Detectar si estamos apuntando a una pieza
             hoveredPiece = null;
-            if (heldPiece == null)
+            if (heldPiece == null && Physics.Raycast(ray, out RaycastHit hit, maxInteractDistance, interactableLayer))
             {
-                if (IsVRPresent() && rightHandAnchor != null)
+                var piece = hit.collider.GetComponentInParent<AssemblyPiece>();
+                if (piece != null && (!ignoreSnapped || !piece.IsSnapped))
                 {
-                    hoveredPiece = FindNearbyOrRaycastPiece(rightHandAnchor);
-                }
-                else if (Physics.Raycast(ray, out RaycastHit hit, maxInteractDistance, interactableLayer))
-                {
-                    var piece = hit.collider.GetComponentInParent<AssemblyPiece>();
-                    if (piece != null)
-                    {
-                        hoveredPiece = piece;
-                    }
+                    hoveredPiece = piece;
                 }
             }
 
-            // Tecla de acción en Desktop: Clic Izquierdo o tecla E
-            bool actionPressed = false;
+            // Agarre continuo en Desktop manteniendo Clic Izquierdo o tecla E
+            bool actionJustPressed = false;
+            bool actionHeld = false;
 #if ENABLE_INPUT_SYSTEM
-            if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) actionPressed = true;
-            if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame) actionPressed = true;
+            if (Mouse.current != null)
+            {
+                if (Mouse.current.leftButton.wasPressedThisFrame) actionJustPressed = true;
+                if (Mouse.current.leftButton.isPressed) actionHeld = true;
+            }
+            if (Keyboard.current != null)
+            {
+                if (Keyboard.current.eKey.wasPressedThisFrame) actionJustPressed = true;
+                if (Keyboard.current.eKey.isPressed) actionHeld = true;
+            }
 #else
-            if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.E)) actionPressed = true;
+            if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.E)) actionJustPressed = true;
+            if (Input.GetMouseButton(0) || Input.GetKey(KeyCode.E)) actionHeld = true;
 #endif
 
-            if (actionPressed)
+            if (actionJustPressed && heldPiece == null)
             {
-                if (heldPiece == null)
+                // 1. Agarrar la pieza a la que apuntamos (se mantiene mientras se sostenga el clic/E)
+                if (hoveredPiece != null)
                 {
-                    // 1. Agarrar la pieza a la que apuntamos
-                    if (hoveredPiece != null)
+                    heldPiece = hoveredPiece;
+                    activeGrabberTransform = playerCamera.transform;
+                    dragPlane = new Plane(-playerCamera.transform.forward, heldPiece.transform.position);
+                    heldPiece.Grab(activeGrabberTransform);
+                }
+                // 2. Si no hay pieza, interactuar con botones de interfaz en espacio 3D
+                else if (Physics.Raycast(ray, out RaycastHit uiHit, maxInteractDistance, ~0))
+                {
+                    var btn = uiHit.collider.GetComponentInParent<UnityEngine.UI.Button>();
+                    if (btn != null && btn.interactable)
                     {
-                        heldPiece = hoveredPiece;
-                        activeGrabberTransform = rightHandAnchor != null ? rightHandAnchor : playerCamera.transform;
-                        dragPlane = new Plane(-playerCamera.transform.forward, heldPiece.transform.position);
-                        heldPiece.Grab(activeGrabberTransform);
-                        TriggerHaptic(XRNode.RightHand, 0.8f, 0.15f);
-                    }
-                    // 2. Si no hay pieza, interactuar con botones de interfaz en espacio 3D
-                    else if (Physics.Raycast(ray, out RaycastHit uiHit, maxInteractDistance, ~0))
-                    {
-                        var btn = uiHit.collider.GetComponentInParent<UnityEngine.UI.Button>();
-                        if (btn != null && btn.interactable)
-                        {
-                            btn.onClick.Invoke();
-                        }
+                        btn.onClick.Invoke();
                     }
                 }
-                else
-                {
-                    // Soltar pieza actual
-                    heldPiece.Release();
-                    heldPiece = null;
-                    activeGrabberTransform = null;
-                }
+            }
+            else if (!actionHeld && heldPiece != null && activeGrabberTransform == playerCamera.transform)
+            {
+                // Soltar pieza automáticamente al soltar el clic o la tecla E
+                heldPiece.Release();
+                heldPiece = null;
+                activeGrabberTransform = null;
             }
         }
 

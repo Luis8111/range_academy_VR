@@ -614,7 +614,8 @@ namespace VRRangeAcademy.Editor
 
             so.ApplyModifiedProperties();
 
-            // Cargar arma inicial M1911 en modo edición para que se vea en el Scene View
+            // Cargar arma inicial M1911 en modo Ensamblaje (desarmada sobre la mesa + holograma al frente)
+            manager.currentMode = Assembly.WorkbenchMode.Assembly;
             manager.ForceReinitializeDefaultWeapons();
             manager.LoadWeapon(0);
         }

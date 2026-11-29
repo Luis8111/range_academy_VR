@@ -21834,7 +21834,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c55fa7914a9422e4e95b27ddbc2f828d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VRRangeAcademy.Assembly.WeaponAssemblyManager
-  currentMode: 0
+  currentMode: 1
   availableWeapons:
   - weaponId: M1911
     weaponName: Pistola Colt M1911

@@ -268,6 +268,9 @@ namespace VRRangeAcademy.Player
 
         private void HandleCenterRayInteraction()
         {
+            // En VR, la interacción con botones se realiza mediante los rayos láser de los mandos (VRRaycastPointer)
+            if (IsVRPresent()) return;
+
             bool interactPressed = false;
 
 #if ENABLE_INPUT_SYSTEM

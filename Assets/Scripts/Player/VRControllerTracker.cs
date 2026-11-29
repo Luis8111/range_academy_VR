@@ -38,6 +38,11 @@ namespace VRRangeAcademy.Player
         private bool wasSecondaryPressed = false;
 
         private UnityEngine.SpatialTracking.TrackedPoseDriver trackedPoseDriver;
+#if ENABLE_INPUT_SYSTEM
+        private InputAction pointerPosAction;
+        private InputAction pointerRotAction;
+        private XRNode boundPointerNode = (XRNode)(-1);
+#endif
 
         public XRNode HandNode => xrNode;
         public bool IsTracked => isTracked;
@@ -47,6 +52,9 @@ namespace VRRangeAcademy.Player
             xrNode = node;
             fallbackLocalPosition = fallbackPos;
             fallbackLocalEulerAngles = fallbackRot;
+#if ENABLE_INPUT_SYSTEM
+            EnsurePointerActions();
+#endif
         }
 
         private void Awake()
@@ -66,6 +74,138 @@ namespace VRRangeAcademy.Player
             {
                 visualModel = transform.GetChild(0).gameObject;
             }
+
+#if ENABLE_INPUT_SYSTEM
+            EnsurePointerActions();
+#endif
+        }
+
+#if ENABLE_INPUT_SYSTEM
+        private void OnEnable()
+        {
+            EnsurePointerActions();
+            pointerPosAction?.Enable();
+            pointerRotAction?.Enable();
+        }
+
+        private void OnDisable()
+        {
+            pointerPosAction?.Disable();
+            pointerRotAction?.Disable();
+        }
+
+        private void OnDestroy()
+        {
+            DisposePointerActions();
+        }
+
+        private void EnsurePointerActions()
+        {
+            if (boundPointerNode == xrNode && pointerPosAction != null && pointerRotAction != null)
+                return;
+
+            DisposePointerActions();
+            boundPointerNode = xrNode;
+
+            string handTag = (xrNode == XRNode.LeftHand) ? "{LeftHand}" : "{RightHand}";
+            pointerPosAction = new InputAction(
+                $"AimPos_{xrNode}",
+                InputActionType.Value,
+                $"<XRController>{handTag}/pointerPosition",
+                expectedControlType: "Vector3"
+            );
+            pointerRotAction = new InputAction(
+                $"AimRot_{xrNode}",
+                InputActionType.Value,
+                $"<XRController>{handTag}/pointerRotation",
+                expectedControlType: "Quaternion"
+            );
+
+            if (isActiveAndEnabled)
+            {
+                pointerPosAction.Enable();
+                pointerRotAction.Enable();
+            }
+        }
+
+        private void DisposePointerActions()
+        {
+            if (pointerPosAction != null)
+            {
+                pointerPosAction.Disable();
+                pointerPosAction.Dispose();
+                pointerPosAction = null;
+            }
+            if (pointerRotAction != null)
+            {
+                pointerRotAction.Disable();
+                pointerRotAction.Dispose();
+                pointerRotAction = null;
+            }
+        }
+#endif
+
+        /// <summary>
+        /// Devuelve el rayo de puntería (OpenXR Aim Pose) en coordenadas del mundo.
+        /// En Meta Quest 3 / Touch Plus evita usar la rotación Grip (que apunta ~45° hacia arriba).
+        /// </summary>
+        public Ray GetAimRay()
+        {
+            TryGetAimPose(out Vector3 origin, out Vector3 forward);
+            return new Ray(origin, forward);
+        }
+
+        public bool TryGetAimPose(out Vector3 worldOrigin, out Vector3 worldForward)
+        {
+#if ENABLE_INPUT_SYSTEM
+            EnsurePointerActions();
+            if (pointerRotAction != null && pointerRotAction.enabled && pointerRotAction.activeControl != null)
+            {
+                Quaternion localAimRot = pointerRotAction.ReadValue<Quaternion>();
+                if (IsValidRotation(localAimRot))
+                {
+                    Transform rig = transform.parent;
+                    Vector3 origin = transform.position;
+
+                    if (pointerPosAction != null && pointerPosAction.enabled && pointerPosAction.activeControl != null)
+                    {
+                        Vector3 localAimPos = pointerPosAction.ReadValue<Vector3>();
+                        if (localAimPos.sqrMagnitude > 0.0001f)
+                        {
+                            origin = rig != null
+                                ? rig.TransformPoint(localAimPos + trackingPositionOffset)
+                                : (localAimPos + trackingPositionOffset);
+                        }
+                    }
+
+                    Quaternion worldRot = rig != null ? rig.rotation * localAimRot : localAimRot;
+                    if (trackingEulerOffset != Vector3.zero)
+                    {
+                        worldRot *= Quaternion.Euler(trackingEulerOffset);
+                    }
+
+                    worldOrigin = origin;
+                    worldForward = (worldRot * Vector3.forward).normalized;
+                    return true;
+                }
+            }
+#endif
+            worldOrigin = transform.position;
+            if (isTracked)
+            {
+                // Fallback si no hay Aim Pose reportado pero el mando VR sí está trackeado en Grip Pose
+                worldForward = (transform.rotation * Quaternion.Euler(45f, 0f, 0f)) * Vector3.forward;
+            }
+            else
+            {
+                worldForward = transform.forward;
+            }
+            return false;
+        }
+
+        private static bool IsValidRotation(Quaternion q)
+        {
+            return (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) > 0.0001f;
         }
 
         private void Update()
@@ -208,9 +348,16 @@ namespace VRRangeAcademy.Player
 
         public float GetGrip()
         {
-            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.grip, out float val))
+            if (targetDevice.isValid)
             {
-                return val;
+                if (targetDevice.TryGetFeatureValue(CommonUsages.grip, out float val) && val > 0.05f)
+                {
+                    return val;
+                }
+                if (targetDevice.TryGetFeatureValue(CommonUsages.gripButton, out bool btn) && btn)
+                {
+                    return 1f;
+                }
             }
 
 #if ENABLE_INPUT_SYSTEM
@@ -218,7 +365,13 @@ namespace VRRangeAcademy.Player
             if (ctrl != null)
             {
                 var gripControl = ctrl.GetChildControl<AxisControl>("grip");
-                if (gripControl != null) return gripControl.ReadValue();
+                if (gripControl != null)
+                {
+                    float v = gripControl.ReadValue();
+                    if (v > 0.05f) return v;
+                }
+                var gripPressed = ctrl.GetChildControl<ButtonControl>("gripPressed");
+                if (gripPressed != null && gripPressed.isPressed) return 1f;
             }
 #endif
             return 0f;
@@ -232,9 +385,9 @@ namespace VRRangeAcademy.Player
         public bool IsPrimaryButtonPressed()
         {
             // Botón 'A' en mano derecha o 'X' en mano izquierda
-            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool pressed))
+            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.primaryButton, out bool pressed) && pressed)
             {
-                return pressed;
+                return true;
             }
 
 #if ENABLE_INPUT_SYSTEM
@@ -259,9 +412,9 @@ namespace VRRangeAcademy.Player
         public bool IsSecondaryButtonPressed()
         {
             // Botón 'B' en mano derecha o 'Y' en mano izquierda
-            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool pressed))
+            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool pressed) && pressed)
             {
-                return pressed;
+                return true;
             }
 
 #if ENABLE_INPUT_SYSTEM
@@ -285,7 +438,7 @@ namespace VRRangeAcademy.Player
 
         public Vector2 GetThumbstick()
         {
-            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 axis))
+            if (targetDevice.isValid && targetDevice.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 axis) && axis.sqrMagnitude > 0.0001f)
             {
                 return axis;
             }
