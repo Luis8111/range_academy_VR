@@ -92,6 +92,18 @@ namespace VRRangeAcademy.Editor
             ConfigureManager(manager, piecesContainer.transform, holoContainer.transform, arrowObj, hudCanvas, matGuns, matHolo, matSocketGlow);
             if (btnBackToWorkshop != null) btnBackToWorkshop.onClick.AddListener(manager.OnReturnToWorkbench);
 
+            // Conectar botón de Scoreboard hacia MainMenu si existe
+            var scoreboardHud = GameObject.Find("Scoreboard_HUD");
+            if (scoreboardHud != null)
+            {
+                var btnRangeMenu = scoreboardHud.transform.Find("Btn_RangeToMainMenu")?.GetComponent<Button>();
+                if (btnRangeMenu != null) btnRangeMenu.onClick.AddListener(manager.ReturnToMainMenu);
+            }
+
+            // Conectar botón de Panel_Completion hacia MainMenu
+            var compReturnBtn = hudCanvas.transform.Find("Panel_Completion/Btn_CompReturnMenu")?.GetComponent<Button>();
+            if (compReturnBtn != null) compReturnBtn.onClick.AddListener(manager.ReturnToMainMenu);
+
             // 11. Guardar la escena y agregar a Build Settings
             EditorSceneManager.SaveScene(scene, SCENE_PATH);
             AddSceneToBuildSettings(SCENE_PATH);
@@ -372,11 +384,14 @@ namespace VRRangeAcademy.Editor
             outline.effectColor = new Color(0f, 0.85f, 1f, 0.65f);
             outline.effectDistance = new Vector2(2f, 2f);
 
+            // Botón de retorno al Menú Principal (arriba a la izquierda del HUD)
+            CreateButton(hudGo.transform, "Btn_ReturnToMainMenu", "< Menu Principal [M]", new Vector2(-410f, 195f), new Vector2(190f, 36f), new Color(0.45f, 0.15f, 0.18f));
+
             // Título Principal
-            CreateText(hudGo.transform, "Title", "BANCO DE ANATOMIA TECNICA", 24, new Vector2(-120f, 195f), new Vector2(680f, 35f), FontStyles.Bold, new Color(0f, 0.9f, 1f));
+            CreateText(hudGo.transform, "Title", "BANCO DE ANATOMIA TECNICA", 24, new Vector2(0f, 195f), new Vector2(500f, 35f), FontStyles.Bold, new Color(0f, 0.9f, 1f));
 
             // Acceso Rápido al Polígono de Tiro (Siempre disponible con tecla T o clic)
-            CreateButton(hudGo.transform, "Btn_DirectToRange", "Ir al Polígono [T] >", new Vector2(360f, 195f), new Vector2(190f, 36f), new Color(0.1f, 0.65f, 0.35f));
+            CreateButton(hudGo.transform, "Btn_DirectToRange", "Ir al Polígono [T] >", new Vector2(410f, 195f), new Vector2(190f, 36f), new Color(0.1f, 0.65f, 0.35f));
 
             // Barra de Selección de Armas
             CreateButton(hudGo.transform, "Btn_PrevWeapon", "< Anterior", new Vector2(-360f, 145f), new Vector2(160f, 40f), new Color(0.12f, 0.28f, 0.42f));
@@ -411,8 +426,9 @@ namespace VRRangeAcademy.Editor
 
             CreateText(completionPanel.transform, "Txt_CompletionTitle", "[!] APRENDIZAJE MECANICO VALIDADO\nAcceso al Poligono de Tiro Desbloqueado", 26, new Vector2(0f, 75f), new Vector2(900f, 85f), FontStyles.Bold, new Color(0.2f, 1f, 0.5f));
 
-            CreateButton(completionPanel.transform, "Btn_ProceedToShootingRange", "Acceder al Poligono de Tiro >", new Vector2(0f, -25f), new Vector2(480f, 55f), new Color(0.1f, 0.65f, 0.35f));
-            CreateButton(completionPanel.transform, "Btn_ResetAssembly", "Reiniciar Ensamble de este Arma", new Vector2(0f, -95f), new Vector2(380f, 45f), new Color(0.2f, 0.3f, 0.4f));
+            CreateButton(completionPanel.transform, "Btn_ProceedToShootingRange", "Acceder al Poligono de Tiro >", new Vector2(0f, -15f), new Vector2(480f, 50f), new Color(0.1f, 0.65f, 0.35f));
+            CreateButton(completionPanel.transform, "Btn_ResetAssembly", "Reiniciar Ensamble de este Arma", new Vector2(-150f, -80f), new Vector2(300f, 42f), new Color(0.2f, 0.3f, 0.4f));
+            CreateButton(completionPanel.transform, "Btn_CompReturnMenu", "Volver al Menu Principal", new Vector2(170f, -80f), new Vector2(280f, 42f), new Color(0.45f, 0.15f, 0.18f));
 
             completionPanel.SetActive(false);
 
@@ -535,6 +551,9 @@ namespace VRRangeAcademy.Editor
             soCtrl.FindProperty("rightHandAnchor").objectReferenceValue = rightHand.transform;
             soCtrl.ApplyModifiedProperties();
 
+            // Prevenir que el jugador en VR (roomscale) traspase paredes o la mesa de ensamble
+            rigGo.AddComponent<VRRangeAcademy.Environment.VRBoundaryEnforcer>();
+
             // Event System si no existe
             if (Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() == null)
             {
@@ -605,6 +624,8 @@ namespace VRRangeAcademy.Editor
             so.FindProperty("btnNextWeapon").objectReferenceValue = hudCanvas.transform.Find("Btn_NextWeapon").GetComponent<Button>();
             var directBtn = hudCanvas.transform.Find("Btn_DirectToRange");
             if (directBtn != null) so.FindProperty("btnDirectToRange").objectReferenceValue = directBtn.GetComponent<Button>();
+            var returnMenuBtn = hudCanvas.transform.Find("Btn_ReturnToMainMenu");
+            if (returnMenuBtn != null) so.FindProperty("btnReturnToMainMenu").objectReferenceValue = returnMenuBtn.GetComponent<Button>();
 
             var compPanel = hudCanvas.transform.Find("Panel_Completion").gameObject;
             so.FindProperty("panelCompletion").objectReferenceValue = compPanel;
@@ -959,34 +980,43 @@ namespace VRRangeAcademy.Editor
 
             txtToast = CreateText(boardGo.transform, "Txt_HitToast", "", 24, new Vector2(0f, -115f), new Vector2(660f, 45f), FontStyles.Bold, new Color(0.2f, 1f, 0.6f));
 
-            // Botón de retorno rápido al taller de armería
-            btnBack = CreateButton(boardGo.transform, "Btn_BackToWorkshop", "< Volver al Banco de Armería [T]", new Vector2(0f, -170f), new Vector2(360f, 42f), new Color(0.12f, 0.32f, 0.45f));
+            // Botón de retorno al taller y botón al menú principal
+            btnBack = CreateButton(boardGo.transform, "Btn_BackToWorkshop", "< Volver al Banco de Armería [T]", new Vector2(-175f, -170f), new Vector2(310f, 42f), new Color(0.12f, 0.32f, 0.45f));
+            var btnMenuPoligono = CreateButton(boardGo.transform, "Btn_RangeToMainMenu", "Menu Principal [M]", new Vector2(175f, -170f), new Vector2(250f, 42f), new Color(0.45f, 0.15f, 0.18f));
         }
 
         private static void BuildShootingBooth(Transform parent, float centerX, float centerZ, Material matSteel, Material matAcoustic, Material matRedLine, string lane)
         {
-            // Repisa de apoyo (mostrador del puesto)
+            // Base inferior sólida del puesto (desde el suelo Y=0 hasta la repisa Y=1.05m)
+            var counterBase = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            counterBase.name = $"Booth_{lane}_CounterBase";
+            counterBase.transform.SetParent(parent, false);
+            counterBase.transform.position = new Vector3(centerX, 0.50f, centerZ);
+            counterBase.transform.localScale = new Vector3(1.5f, 1.00f, 0.50f);
+            counterBase.GetComponent<MeshRenderer>().sharedMaterial = matSteel;
+
+            // Repisa de apoyo (mostrador del puesto donde descansan armas y munición)
             var counter = GameObject.CreatePrimitive(PrimitiveType.Cube);
             counter.name = $"Booth_{lane}_Counter";
             counter.transform.SetParent(parent, false);
             counter.transform.position = new Vector3(centerX, 1.05f, centerZ);
-            counter.transform.localScale = new Vector3(1.5f, 0.08f, 0.6f);
+            counter.transform.localScale = new Vector3(1.5f, 0.10f, 0.65f);
             counter.GetComponent<MeshRenderer>().sharedMaterial = matSteel;
 
-            // Divisor izquierdo del carril
+            // Divisor izquierdo del carril (cubriendo desde el suelo Y=0 hasta Y=2.30m)
             var dL = GameObject.CreatePrimitive(PrimitiveType.Cube);
             dL.name = $"Booth_{lane}_Divider_L";
             dL.transform.SetParent(parent, false);
-            dL.transform.position = new Vector3(centerX - 0.78f, 1.6f, centerZ - 0.25f);
-            dL.transform.localScale = new Vector3(0.07f, 2.2f, 1.5f);
+            dL.transform.position = new Vector3(centerX - 0.78f, 1.15f, centerZ - 0.25f);
+            dL.transform.localScale = new Vector3(0.08f, 2.30f, 1.60f);
             dL.GetComponent<MeshRenderer>().sharedMaterial = matAcoustic;
 
-            // Divisor derecho del carril
+            // Divisor derecho del carril (cubriendo desde el suelo Y=0 hasta Y=2.30m)
             var dR = GameObject.CreatePrimitive(PrimitiveType.Cube);
             dR.name = $"Booth_{lane}_Divider_R";
             dR.transform.SetParent(parent, false);
-            dR.transform.position = new Vector3(centerX + 0.78f, 1.6f, centerZ - 0.25f);
-            dR.transform.localScale = new Vector3(0.07f, 2.2f, 1.5f);
+            dR.transform.position = new Vector3(centerX + 0.78f, 1.15f, centerZ - 0.25f);
+            dR.transform.localScale = new Vector3(0.08f, 2.30f, 1.60f);
             dR.GetComponent<MeshRenderer>().sharedMaterial = matAcoustic;
 
             // Línea roja de disparo en el suelo
@@ -1115,18 +1145,24 @@ namespace VRRangeAcademy.Editor
                 Object.DestroyImmediate(rb);
             }
 
-            // Si es un arma montada en trípode o suelo (pos.y < 0.5f, e.g. M2 .50 cal), dotarla de collider físico
-            if (pos.y < 0.5f)
+            // Dotar a cada arma ornamental de colisión física sólida para consistencia en la escena
+            var colliders = go.GetComponentsInChildren<Collider>();
+            foreach (var col in colliders)
             {
-                var bc = go.AddComponent<BoxCollider>();
-                bc.size = new Vector3(1.2f, 1.1f, 1.2f);
-                bc.center = new Vector3(0f, 0.55f, 0f);
+                col.enabled = true;
             }
-            else
+
+            if (colliders.Length == 0)
             {
-                foreach (var col in go.GetComponentsInChildren<Collider>())
+                var renderers = go.GetComponentsInChildren<Renderer>();
+                if (renderers.Length > 0)
                 {
-                    Object.DestroyImmediate(col);
+                    Bounds b = renderers[0].bounds;
+                    for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+                    var bc = go.AddComponent<BoxCollider>();
+                    bc.center = go.transform.InverseTransformPoint(b.center);
+                    Vector3 sz = go.transform.InverseTransformVector(b.size);
+                    bc.size = new Vector3(Mathf.Max(0.06f, Mathf.Abs(sz.x)), Mathf.Max(0.06f, Mathf.Abs(sz.y)), Mathf.Max(0.06f, Mathf.Abs(sz.z)));
                 }
             }
 

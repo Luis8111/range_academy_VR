@@ -624,6 +624,9 @@ namespace VRRangeAcademy.Editor
 
             rig.AddComponent<VRRangeAcademy.Player.DesktopPlayerController>();
 
+            // Prevenir que el jugador en VR (roomscale) traspase paredes caminando físicamente
+            rig.AddComponent<VRRangeAcademy.Environment.VRBoundaryEnforcer>();
+
             // Camera Setup
             GameObject camObj = existingCamera != null ? existingCamera : new GameObject("Main Camera");
             camObj.tag = "MainCamera";
@@ -738,18 +741,22 @@ namespace VRRangeAcademy.Editor
                     var rbs = inst.GetComponentsInChildren<Rigidbody>();
                     foreach (var rb in rbs) Object.DestroyImmediate(rb);
 
-                    if (pos.y < 0.5f)
+                    // Garantizar collider físico en todas las armas para consistencia sólida
+                    var colliders = inst.GetComponentsInChildren<Collider>();
+                    foreach (var c in colliders) c.enabled = true;
+
+                    if (colliders.Length == 0)
                     {
-                        // Armas pesadas apoyadas en suelo / trípode (e.g. M2 .50cal): collider físico para no atravesarlas
-                        var bc = inst.AddComponent<BoxCollider>();
-                        bc.size = new Vector3(1.2f, 1.1f, 1.2f);
-                        bc.center = new Vector3(0f, 0.55f, 0f);
-                    }
-                    else
-                    {
-                        // Armas en mesas o paredes: sin collider bloqueante
-                        var colliders = inst.GetComponentsInChildren<Collider>();
-                        foreach (var c in colliders) c.enabled = false;
+                        var renderers = inst.GetComponentsInChildren<Renderer>();
+                        if (renderers.Length > 0)
+                        {
+                            var bc = inst.AddComponent<BoxCollider>();
+                            Bounds b = renderers[0].bounds;
+                            for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+                            bc.center = inst.transform.InverseTransformPoint(b.center);
+                            Vector3 sz = inst.transform.InverseTransformVector(b.size);
+                            bc.size = new Vector3(Mathf.Max(0.05f, Mathf.Abs(sz.x)), Mathf.Max(0.05f, Mathf.Abs(sz.y)), Mathf.Max(0.05f, Mathf.Abs(sz.z)));
+                        }
                     }
                 }
                 else

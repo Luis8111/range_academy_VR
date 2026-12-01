@@ -71,9 +71,24 @@ namespace VRRangeAcademy.Player
         {
             HandleCursorToggle();
 
+            SyncCharacterControllerWithVRHead();
             HandleLookAndTurn();
             HandleMovement();
             HandleCenterRayInteraction();
+        }
+
+        /// <summary>
+        /// Sincroniza el centro horizontal del CharacterController con la posición real del HMD en roomscale VR.
+        /// Evita que el colisionador del jugador quede rezagado en el origen cuando el usuario da pasos físicos,
+        /// lo que causaba colisiones fantasma en la zona de spawn y atravesamiento de mesas y paredes.
+        /// </summary>
+        private void SyncCharacterControllerWithVRHead()
+        {
+            if (IsVRPresent() && playerCamera != null && characterController != null && characterController.enabled)
+            {
+                Vector3 camLocal = playerCamera.transform.localPosition;
+                characterController.center = new Vector3(camLocal.x, characterController.height * 0.5f, camLocal.z);
+            }
         }
 
         private void HandleCursorToggle()

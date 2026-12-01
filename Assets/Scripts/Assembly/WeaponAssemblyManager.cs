@@ -73,6 +73,7 @@ namespace VRRangeAcademy.Assembly
         [SerializeField] private Button btnPrevWeapon;
         [SerializeField] private Button btnNextWeapon;
         [SerializeField] private Button btnDirectToRange;
+        [SerializeField] private Button btnReturnToMainMenu;
         [SerializeField] private GameObject panelCompletion;
         [SerializeField] private TextMeshProUGUI txtCompletionTitle;
         [SerializeField] private Button btnProceedToShootingRange;
@@ -183,11 +184,11 @@ namespace VRRangeAcademy.Assembly
                     Shooting.ShootingRangeManager.Instance.UnlockRange(curW.weaponName, true);
                 }
 
-                // 5. Teleportar al jugador inmediatamente al Puesto B del polígono frente a las dianas
+                // 5. Teleportar al jugador inmediatamente al Puesto B detrás de la línea roja de tiro (X=4.6, Z=4.2)
                 var player = FindAnyObjectByType<AssemblyPlayerController>();
                 if (player != null)
                 {
-                    player.TeleportTo(new Vector3(4.6f, 0f, 5.2f), 0f, 0f);
+                    player.TeleportTo(new Vector3(4.6f, 0f, 4.2f), 0f, 0f);
                 }
             }
         }
@@ -254,6 +255,7 @@ namespace VRRangeAcademy.Assembly
             if (btnPrevWeapon != null) btnPrevWeapon.onClick.AddListener(OnPrevWeaponClicked);
             if (btnNextWeapon != null) btnNextWeapon.onClick.AddListener(OnNextWeaponClicked);
             if (btnDirectToRange != null) btnDirectToRange.onClick.AddListener(OnProceedToShootingRange);
+            if (btnReturnToMainMenu != null) btnReturnToMainMenu.onClick.AddListener(ReturnToMainMenu);
             if (btnProceedToShootingRange != null) btnProceedToShootingRange.onClick.AddListener(OnProceedToShootingRange);
             if (btnResetAssembly != null) btnResetAssembly.onClick.AddListener(ResetAssembly);
         }
@@ -879,33 +881,55 @@ namespace VRRangeAcademy.Assembly
 
         public void EquipFunctionalWeaponToPlayer(WeaponData w)
         {
-            var cam = Camera.main;
-            if (cam == null) return;
-
             UnequipFunctionalWeapon();
 
             GameObject prefab = LoadWeaponPrefab(w);
             if (prefab == null) return;
 
-            var gunGo = Instantiate(prefab, cam.transform);
-            gunGo.name = "Equipped_" + w.weaponId;
-            gunGo.transform.localPosition = new Vector3(0.24f, -0.22f, 0.45f);
-            gunGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-            gunGo.transform.localScale = Vector3.one * (w.modelScale * 0.70f);
+            // 1. Contenedor Raíz del arma funcional
+            var gunGo = new GameObject("Equipped_" + w.weaponId);
 
-            foreach (var col in gunGo.GetComponentsInChildren<Collider>()) Destroy(col);
-            foreach (var rb in gunGo.GetComponentsInChildren<Rigidbody>()) Destroy(rb);
-            foreach (var mr in gunGo.GetComponentsInChildren<MeshRenderer>())
+            // 2. Modelo visual dentro de la raíz, rotado 180° en Y para que el cañón apunte hacia +Z (transform.forward)
+            var visualGo = Instantiate(prefab, gunGo.transform);
+            visualGo.name = "Model_" + w.weaponId;
+            visualGo.transform.localPosition = Vector3.zero;
+            visualGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            visualGo.transform.localScale = Vector3.one * (w.modelScale * 0.70f);
+
+            // 3. Destruir colliders o rigidbodies heredados del prefab de manera inmediata
+            foreach (var col in visualGo.GetComponentsInChildren<Collider>()) DestroyImmediate(col);
+            foreach (var rb in visualGo.GetComponentsInChildren<Rigidbody>()) DestroyImmediate(rb);
+            foreach (var mr in visualGo.GetComponentsInChildren<MeshRenderer>())
             {
                 if (gunMaterial != null) mr.sharedMaterial = gunMaterial;
             }
 
+            // 4. Agregar el controlador de disparo y configurar balística
             var shootCtrl = gunGo.AddComponent<Shooting.WeaponShootingController>();
             int cap = w.weaponId == "M1911" ? 7 : (w.weaponId == "UZI" ? 25 : 30);
             float rate = w.weaponId == "UZI" ? 0.075f : (w.weaponId == "M4A1" ? 0.088f : (w.weaponId == "AK74" ? 0.098f : 0.18f));
             bool canAuto = w.weaponId != "M1911";
             var initialMode = canAuto ? Shooting.WeaponFireMode.FullAuto : Shooting.WeaponFireMode.SemiAuto;
             shootCtrl.SetupWeapon(w.weaponId, w.weaponName, w.caliber, cap, 50f, rate, canAuto, initialMode);
+
+            // 5. Vincular a mano derecha en VR o cámara en Desktop
+            var rig = GameObject.Find("XR_Assembly_PlayerRig") ?? GameObject.Find("XR_Origin_Rig");
+            Transform rightHand = rig != null ? (rig.transform.Find("RightHand_OculusTouch") ?? rig.transform.Find("RightHand_Visual")) : null;
+
+            if (rightHand != null)
+            {
+                shootCtrl.EquipToHand(rightHand);
+            }
+            else
+            {
+                var cam = Camera.main;
+                if (cam != null)
+                {
+                    gunGo.transform.SetParent(cam.transform, false);
+                    gunGo.transform.localPosition = new Vector3(0.18f, -0.16f, 0.38f);
+                    gunGo.transform.localRotation = Quaternion.identity;
+                }
+            }
         }
 
         public void OnProceedToShootingRange()
@@ -923,27 +947,40 @@ namespace VRRangeAcademy.Assembly
                 Shooting.ShootingRangeManager.Instance.UnlockRange(availableWeapons[currentWeaponIndex].weaponName);
             }
 
-            // Teleportar al jugador al Puesto B (carril central X=4.6, Z=5.2, frente a las dianas)
+            // Teleportar al jugador al Puesto B detrás de la línea de tiro de seguridad (carril central X=4.6, Z=4.2)
             var player = FindAnyObjectByType<AssemblyPlayerController>();
             if (player != null)
             {
-                player.TeleportTo(new Vector3(4.6f, 0f, 5.2f), 0f, 0f);
+                player.TeleportTo(new Vector3(4.6f, 0f, 4.2f), 0f, 0f);
             }
         }
 
         public void UnequipFunctionalWeapon()
         {
             var cam = Camera.main;
-            if (cam == null) return;
-
-            for (int i = cam.transform.childCount - 1; i >= 0; i--)
+            if (cam != null)
             {
-                var child = cam.transform.GetChild(i);
-                if (child.name.StartsWith("Equipped_") || child.GetComponent<Shooting.WeaponShootingController>() != null)
+                for (int i = cam.transform.childCount - 1; i >= 0; i--)
                 {
-                    child.gameObject.SetActive(false);
-                    if (Application.isPlaying) Destroy(child.gameObject);
-                    else DestroyImmediate(child.gameObject);
+                    var child = cam.transform.GetChild(i);
+                    if (child.name.StartsWith("Equipped_") || child.GetComponent<Shooting.WeaponShootingController>() != null)
+                    {
+                        child.gameObject.SetActive(false);
+                        if (Application.isPlaying) Destroy(child.gameObject);
+                        else DestroyImmediate(child.gameObject);
+                    }
+                }
+            }
+
+            // Buscar también cualquier arma funcional que haya sido equipada en las manos VR o soltada en la escena
+            var allShootingControllers = FindObjectsByType<Shooting.WeaponShootingController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < allShootingControllers.Length; i++)
+            {
+                if (allShootingControllers[i] != null)
+                {
+                    allShootingControllers[i].gameObject.SetActive(false);
+                    if (Application.isPlaying) Destroy(allShootingControllers[i].gameObject);
+                    else DestroyImmediate(allShootingControllers[i].gameObject);
                 }
             }
         }
@@ -963,7 +1000,26 @@ namespace VRRangeAcademy.Assembly
 
         public void ReturnToMainMenu()
         {
-            UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+            PlaySound(snapClip, 1.0f);
+            UnequipFunctionalWeapon();
+
+            // Carga segura y robusta de la escena MainMenu para Oculus Quest 3
+            try
+            {
+                UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[WeaponAssembly] Error cargando 'MainMenu': {ex.Message}. Intentando ruta completa o índice...");
+                try
+                {
+                    UnityEngine.SceneManagement.SceneManager.LoadScene("Assets/Scenes/MainMenu.unity");
+                }
+                catch
+                {
+                    UnityEngine.SceneManagement.SceneManager.LoadScene(0);
+                }
+            }
         }
 
         public void ResetAssembly()

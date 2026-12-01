@@ -127,6 +127,7 @@ namespace VRRangeAcademy.Assembly
         private void Update()
         {
             HandleCursorToggle();
+            SyncCharacterControllerWithVRHead();
             HandleZoneShortcuts();
             HandleLook();
             HandleMovement();
@@ -134,6 +135,20 @@ namespace VRRangeAcademy.Assembly
             HandleInteraction();
             UpdateHeldPiecePosition();
             CheckShootingRangeZone();
+        }
+
+        /// <summary>
+        /// Sincroniza el centro horizontal del CharacterController con la posición real del HMD en roomscale VR.
+        /// Evita que el colisionador del jugador quede rezagado en el origen cuando el usuario da pasos físicos,
+        /// lo que causaba colisiones fantasma en la zona de spawn y atravesamiento de mesas y paredes.
+        /// </summary>
+        private void SyncCharacterControllerWithVRHead()
+        {
+            if (IsVRPresent() && playerCamera != null && characterController != null && characterController.enabled)
+            {
+                Vector3 camLocal = playerCamera.transform.localPosition;
+                characterController.center = new Vector3(camLocal.x, characterController.height * 0.5f, camLocal.z);
+            }
         }
 
         private void HandleZoneShortcuts()
@@ -182,7 +197,7 @@ namespace VRRangeAcademy.Assembly
 #endif
 
             // Atajos de mandos VR (Meta Quest 3)
-            // Botón 'Y' (mano izquierda - secondaryButton): Alternar entre Mesa de Armado y Polígono de Tiro
+            // 1. Botón 'Y' (mano izquierda - secondaryButton): Alternar entre Mesa de Armado y Polígono de Tiro
             bool vrYPressed = leftTracker != null && leftTracker.IsSecondaryButtonPressed();
             if (!vrYPressed)
             {
@@ -198,6 +213,60 @@ namespace VRRangeAcademy.Assembly
                 ToggleBetweenWorkbenchAndRange();
             }
             wasVrRangeShortcutPressed = vrYPressed;
+
+            // 2. Retorno al Menú Principal desde VR: Mantener pulsado el botón 'Y' (o presionar joystick izquierdo)
+            CheckVrMenuReturn();
+        }
+
+        private float vrYHoldTimer = 0f;
+        private bool wasLeftStickClickPressed = false;
+
+        private void CheckVrMenuReturn()
+        {
+            var leftDevice = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
+
+            // Opción A: Mantener pulsado botón 'Y' durante 1.2 segundos (evita salidas accidentales)
+            bool isYDown = (leftTracker != null && leftTracker.IsSecondaryButtonPressed()) ||
+                           (leftDevice.isValid && leftDevice.TryGetFeatureValue(CommonUsages.secondaryButton, out bool y) && y);
+
+            if (isYDown)
+            {
+                vrYHoldTimer += Time.deltaTime;
+                if (vrYHoldTimer >= 1.2f)
+                {
+                    vrYHoldTimer = 0f;
+                    TriggerHaptic(XRNode.LeftHand, 0.9f, 0.25f);
+                    var mgr = Object.FindAnyObjectByType<WeaponAssemblyManager>();
+                    mgr?.ReturnToMainMenu();
+                    return;
+                }
+            }
+            else
+            {
+                vrYHoldTimer = 0f;
+            }
+
+            // Opción B: Clic del joystick analógico izquierdo (primary2DAxisClick)
+            bool stickClick = false;
+            if (leftDevice.isValid && leftDevice.TryGetFeatureValue(CommonUsages.primary2DAxisClick, out bool sc) && sc)
+            {
+                stickClick = true;
+            }
+#if ENABLE_INPUT_SYSTEM
+            var leftCtrl = UnityEngine.InputSystem.XR.XRController.leftHand;
+            if (leftCtrl != null)
+            {
+                var thumbClick = leftCtrl.GetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("thumbstickClicked");
+                if (thumbClick != null && thumbClick.isPressed) stickClick = true;
+            }
+#endif
+            if (stickClick && !wasLeftStickClickPressed)
+            {
+                TriggerHaptic(XRNode.LeftHand, 0.8f, 0.2f);
+                var mgr = Object.FindAnyObjectByType<WeaponAssemblyManager>();
+                mgr?.ReturnToMainMenu();
+            }
+            wasLeftStickClickPressed = stickClick;
         }
 
         private void ToggleBetweenWorkbenchAndRange()
@@ -507,31 +576,33 @@ namespace VRRangeAcademy.Assembly
                 }
             }
 
-            // 2. Detección de Agarre Continuo con Mandos Quest 3 (Grip lateral o Gatillo frontal)
+            // 2. Detección de Agarre Continuo con Mandos Quest 3 (Grip lateral)
             bool rightGrip = false;
             if (rightTracker != null)
             {
-                rightGrip = rightTracker.IsGripPressed(0.35f) || rightTracker.IsTriggerPressed(0.35f);
+                rightGrip = rightTracker.IsGripPressed(0.35f);
             }
             else if (rightDevice.isValid)
             {
                 if (rightDevice.TryGetFeatureValue(CommonUsages.grip, out float rG)) rightGrip = rG > 0.35f;
-                if (!rightGrip && rightDevice.TryGetFeatureValue(CommonUsages.trigger, out float rT)) rightGrip = rT > 0.35f;
             }
 
             bool leftGrip = false;
             if (leftTracker != null)
             {
-                leftGrip = leftTracker.IsGripPressed(0.35f) || leftTracker.IsTriggerPressed(0.35f);
+                leftGrip = leftTracker.IsGripPressed(0.35f);
             }
             else if (leftDevice.isValid)
             {
                 if (leftDevice.TryGetFeatureValue(CommonUsages.grip, out float lG)) leftGrip = lG > 0.35f;
-                if (!leftGrip && leftDevice.TryGetFeatureValue(CommonUsages.trigger, out float lT)) leftGrip = lT > 0.35f;
             }
 
-            // Mano Derecha: Agarre continuo mientras se mantenga presionado Grip / Gatillo
-            if (rightGrip && !wasVrRightGrip && heldPiece == null)
+            // Comprobar si la mano derecha tiene un arma de fuego equipada
+            var shootCtrl = rightHandAnchor != null ? rightHandAnchor.GetComponentInChildren<Shooting.WeaponShootingController>() : null;
+            bool rightHandBusyWithWeapon = shootCtrl != null && shootCtrl.IsHeld;
+
+            // Mano Derecha: Agarre continuo mientras se mantenga presionado Grip (si la mano no tiene un arma)
+            if (!rightHandBusyWithWeapon && rightGrip && !wasVrRightGrip && heldPiece == null)
             {
                 var piece = FindNearbyOrRaycastPiece(rightHandAnchor, rightPointer);
                 if (piece != null)
@@ -687,6 +758,14 @@ namespace VRRangeAcademy.Assembly
                         ? rightPointer.HoveredPiece
                         : FindNearbyOrRaycastPiece(rightHandAnchor, rightPointer))
                     : null;
+                return;
+            }
+
+            // Si el jugador tiene un arma funcional equipada, el ratón dispara el arma, no agarra piezas
+            var activeWeapon = Object.FindAnyObjectByType<Shooting.WeaponShootingController>();
+            if (activeWeapon != null && activeWeapon.IsHeld)
+            {
+                hoveredPiece = null;
                 return;
             }
 
